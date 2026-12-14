@@ -3,17 +3,17 @@ import { icons, sprite, rect, scene } from "./art.js";
 import { effects } from "./effects.js";
 import { utilityIcons } from "./utility-art.js";
 const icon = (item) => (item.util ? utilityIcons[item.util] : icons[item.id]);
+import { motion } from "./motion.js";
 const canvas = document.querySelector("canvas"),
   c = canvas.getContext("2d");
 const box = (...a) => rect(c, ...a);
 let camX = 0,
   camY = 0,
-  last = 0,
-  prevFloor = 0;
-export function aim(x, y, p) {
+  last = 0;
+export function aim(x, y) {
   return Math.atan2(
-    (y * canvas.height) / innerHeight + camY - p.y,
-    (x * canvas.width) / innerWidth + camX - p.x,
+    (y * canvas.height) / innerHeight - canvas.height / 2,
+    (x * canvas.width) / innerWidth - canvas.width / 2,
   );
 }
 const tiles = new WeakMap();
@@ -53,14 +53,13 @@ function paintTile(box, x, y, w, h, color, passage) {
       }
     }
 }
-function world(g, p, dt) {
+function world(g, p, dt, time) {
+  p = motion.sample(p, g, time);
   let w = canvas.width,
     h = canvas.height,
     [, base, accent] = region(g.floor);
-  const alpha = prevFloor === g.floor ? 1 - Math.exp(-dt * 24) : 1;
-  prevFloor = g.floor;
-  camX += (p.x - w / 2 - camX) * alpha;
-  camY += (p.y - h / 2 - camY) * alpha;
+  camX = p.x - w / 2;
+  camY = p.y - h / 2;
   let X = Math.round(camX),
     Y = Math.round(camY);
   box(0, 0, w, h, "#0c1020");
@@ -138,7 +137,8 @@ function world(g, p, dt) {
           );
     }
   }
-  for (let e of g.foes) {
+  for (const enemy of g.foes) {
+    const e = motion.sample(enemy, g, time, true);
     sprite(
       c,
       e.x,
@@ -150,7 +150,8 @@ function world(g, p, dt) {
     box(e.x - 12, e.y + 10, 24, 2, "#151321");
     box(e.x - 12, e.y + 10, Math.ceil((24 * e.hp) / e.max), 2, "#ff7964");
   }
-  for (let a of g.actors) {
+  for (const actor of g.actors) {
+    const a = motion.sample(actor, g, time);
     if (!a.hp) continue;
     const w = a.item && weapons[a.item.id],
       phase = a.cast
@@ -233,7 +234,7 @@ export function draw(g, p, time) {
     canvas.height = h;
   }
   c.imageSmoothingEnabled = false;
-  if (playing) world(g, p, Math.min(0.08, (time - last) / 1000));
+  if (playing) world(g, p, Math.min(0.08, (time - last) / 1000), time);
   else scene(c, time / 1000);
   last = time;
 }

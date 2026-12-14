@@ -4,7 +4,7 @@ import { scaled, stamina, upgradeCost } from "../public/data.js";
 import { inventory, reset } from "../inventory.js";
 import { floor, step, command } from "../game.js";
 function fixture() {
-  const p = { gold: 3100, book: { 0: 0 }, start: 0 };
+  const p = { gold: 620, book: { 0: 0 }, start: 0 };
   reset(p);
   const g = { ps: [p] };
   floor(g, 1);
@@ -33,7 +33,7 @@ test("sprint speed, exhaustion, rest and recovery", () => {
   assert.equal(p.energy, stamina.max);
   assert(!p.tired);
 });
-test("independent forge histories, funds, caps and common discovery", () => {
+test("current rarity pricing, funds, caps and common discovery", () => {
   const { p } = fixture(),
     forge = { type: "forge", offers: [] },
     take = { op: "take", i: 0 };
@@ -42,10 +42,10 @@ test("independent forge histories, funds, caps and common discovery", () => {
   inventory(p, take, { offers: [{ id: 5, t: 0, cost: 0 }] });
   assert(p.common.includes(5));
   assert.equal(p.book[5], 2);
-  for (const cost of [100, 200, 400, 800, 1600]) {
+  for (const cost of [20, 40, 80, 160, 320]) {
     assert.equal(upgradeCost(p.slots[0]), cost);
     inventory(p, take, forge);
-    assert.equal(upgradeCost(p.slots[1]), 100);
+    assert.equal(upgradeCost(p.slots[1]), 80);
   }
   assert.equal(p.gold, 0);
   p.gold = 5000;
@@ -53,11 +53,11 @@ test("independent forge histories, funds, caps and common discovery", () => {
   assert.equal(p.gold, 5000);
   assert.equal(p.slots[0].t, 5);
   p.slot = 1;
-  p.gold = 99;
+  p.gold = 79;
   inventory(p, take, forge);
-  assert.equal(p.gold, 99);
+  assert.equal(p.gold, 79);
   assert.equal(p.slots[1].t, 2);
-  p.gold = 100;
+  p.gold = 80;
   inventory(p, take, forge);
   assert.equal(p.gold, 0);
   assert.equal(p.slots[1].t, 3);

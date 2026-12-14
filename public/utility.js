@@ -29,6 +29,17 @@ export function utilityDrop(random = Math.random) {
   const util = kinds[Math.floor(random() * kinds.length)];
   return { util, t: utilities[util].t, count: 1 };
 }
+export function accepts(i, item) {
+  return (
+    Number.isInteger(i) &&
+    i >= 0 &&
+    i < 9 &&
+    (!item || i >= 4 || i >= 2 === !!item.util)
+  );
+}
+export function canTransfer(slots, i, j) {
+  return accepts(i, slots[j]) && accepts(j, slots[i]);
+}
 export function destination(slots, item) {
   if (item.util) {
     const index = slots.findIndex(
@@ -36,10 +47,10 @@ export function destination(slots, item) {
     );
     if (index >= 0) return index;
   }
-  return slots.indexOf(null);
+  return slots.findIndex((s, i) => !s && accepts(i, item));
 }
 export function transfer(slots, i, j) {
-  if (i === j) return;
+  if (i === j || !canTransfer(slots, i, j)) return;
   const a = slots[i],
     b = slots[j];
   if (a?.util && a.util === b?.util) {

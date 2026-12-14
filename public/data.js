@@ -13,8 +13,10 @@ export const regions = [
 ];
 export const region = (f) => regions[Math.floor((f - 1) / 10) % regions.length];
 export const stamina = { max: 100, drain: 20, regen: 15, restart: 20 };
-export const baseCost = 100;
-export const upgradeCost = (item) => baseCost * 2 ** (item?.upgrades ?? 0);
+export const playerWidth = 16,
+  throwRange = 3 * playerWidth;
+export const baseCost = 20;
+export const upgradeCost = (item) => baseCost * 2 ** item.t;
 export const scaling = { hp: 0.055, damage: 0.032 };
 export function scaled(base, f, party = 1) {
   const depth = f - 1;

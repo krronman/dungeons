@@ -122,7 +122,7 @@ test("host only, inventory limits, pickup once, death and permanent progress", (
   command(g, q, { op: "start" });
   assert.equal(g.phase, "lobby");
   command(g, p, { op: "start" });
-  assert.equal(p.slots.length, 10);
+  assert.equal(p.slots.length, 9);
   assert.equal(p.equipment.length, 4);
   assert.equal(p.slots.filter(Boolean).length, 1);
   assert.equal(p.slots[0].id, 0);
@@ -131,8 +131,8 @@ test("host only, inventory limits, pickup once, death and permanent progress", (
   for (let j = 0; j < 2; j++) inventory(p, { op: "take", i: 0 }, r);
   assert.equal(p.gold, 12);
   assert.equal(p.book[8], 4);
-  inventory(p, { op: "swap", i: 1, j: 9 });
-  assert.equal(p.slots[9].id, 8);
+  inventory(p, { op: "swap", i: 1, j: 8 });
+  assert.equal(p.slots[8].id, 8);
   p.slots.fill({ id: 0, t: 0 });
   r.offers = [{ id: 7, t: 3, cost: 0 }];
   inventory(p, { op: "take", i: 0 }, r);

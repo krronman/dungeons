@@ -1,4 +1,4 @@
-import { weapons, dist } from "./public/data.js";
+import { weapons, dist, playerWidth, throwRange } from "./public/data.js";
 import { inside } from "./public/map.js";
 import { scaled } from "./public/data.js";
 import { utilities, maxHP } from "./public/utility.js";
@@ -16,6 +16,7 @@ export function enter(g, r) {
   if (!["fight", "boss"].includes(r.type) || r.state !== "new") return;
   r.state = "active";
   g.ps.forEach((p, i) => {
+    p.warp = (p.warp ?? 0) + 1;
     p.x = r.x - 80;
     p.y = r.y - 30 + i * 20;
   });
@@ -26,6 +27,7 @@ export function enter(g, r) {
     const { hp, dmg } = scaled(base, g.floor, boss ? g.ps.length : 1);
     return {
       ...base,
+      id: g.rooms.indexOf(r) * 10 + i,
       hp,
       max: hp,
       kind,
@@ -66,6 +68,9 @@ function shoot(g, p, w, b) {
       dx: w.speed * Math.cos(a),
       dy: w.speed * Math.sin(a),
       range: w.reach,
+      originX: p.x,
+      originY: p.y,
+      stopped: false,
       speed: w.speed,
       left: w.pierce,
     });
@@ -95,7 +100,12 @@ function useUtility(g, p, item) {
     shoot(
       g,
       p,
-      { shots: 1, speed: 6, reach: 3 * 16, pierce: def.pierce },
+      {
+        shots: 1,
+        speed: (playerWidth * 3) / 8,
+        reach: throwRange,
+        pierce: def.pierce,
+      },
       {
         a: p.a,
         util: item.util,
@@ -140,9 +150,11 @@ export function attack(g, p, input) {
 export function combat(g) {
   const r = g.rooms.find((r) => r.state === "active");
   function advance(b) {
-    b.x += b.dx;
-    b.y += b.dy;
-    b.range -= b.speed;
+    if (b.stopped) return false;
+    const travel = Math.min(b.speed, b.range);
+    b.x += (b.dx * travel) / b.speed;
+    b.y += (b.dy * travel) / b.speed;
+    b.range -= travel;
     if (
       !g.rooms.some((room) => inside(b, room)) &&
       !g.paths.some(
@@ -155,6 +167,15 @@ export function combat(g) {
       nearest = Infinity;
     for (const e of g.foes)
       if (e.hp > 0 && !b.seen.has(e) && dist(b, e) < (e.kind === 3 ? 18 : 11)) {
+        if (b.util) {
+          const relative = (e.x - b.x) * b.dx + (e.y - b.y) * b.dy;
+          if (
+            relative > 1e-7 ||
+            relative < -travel * b.speed - 1e-7 ||
+            Math.hypot(e.x - b.originX, e.y - b.originY) > throwRange + 1e-7
+          )
+            continue;
+        }
         if (b.util === "shuriken") {
           const d = (e.x - b.x) * b.dx + (e.y - b.y) * b.dy;
           if (d < nearest) {
@@ -168,8 +189,15 @@ export function combat(g) {
         if (!--b.left) return false;
       }
     if (closest) {
+      b.x += (nearest * b.dx) / (b.speed * b.speed);
+      b.y += (nearest * b.dy) / (b.speed * b.speed);
       hit(g, closest, b);
-      return false;
+      b.stopped = true;
+      return true;
+    }
+    if (b.util && b.range <= 0) {
+      b.stopped = true;
+      return true;
     }
     return b.range > 0;
   }

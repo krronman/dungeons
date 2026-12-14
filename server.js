@@ -205,13 +205,20 @@ const heartbeat = setInterval(() => {
     }
   }
 }, 20000);
+import { tickMs } from "./public/motion.js";
+let nextTick = performance.now() + tickMs;
 const simulation = setInterval(() => {
-  for (const g of games.values())
-    if (g.phase === "play") {
-      step(g, inputs);
-      sync(g);
-    }
-}, 1000 / 30);
+  const now = performance.now();
+  if (now - nextTick > tickMs * 4) nextTick = now;
+  while (now >= nextTick) {
+    nextTick += tickMs;
+    for (const g of games.values())
+      if (g.phase === "play") {
+        step(g, inputs);
+        sync(g);
+      }
+  }
+}, tickMs / 4);
 http.on("close", () => {
   clearInterval(heartbeat);
   clearInterval(simulation);

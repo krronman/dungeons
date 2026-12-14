@@ -166,7 +166,7 @@ output {
 .prompt,
 output {
   top: auto;
-  bottom: 105px;
+  bottom: 124px;
   left: 50%;
   transform: translateX(-50%);
   text-align: center;
@@ -198,17 +198,32 @@ img {
   width: 30px;
   vertical-align: middle;
 }
+.row.quick {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.row button {
+  position: relative;
+}
+.type-mark {
+  display: block;
+  height: 16px;
+  margin: 2px auto 0;
+}
+.type-mark img {
+  width: 16px;
+  filter: grayscale(1) brightness(1.2);
+}
 @media (max-width: 960px) {
   .guide {
     display: none;
   }
 }
 @media (max-height: 550px) {
-  .bar img {
-    display: none;
+  .bar button > img {
+    width: 18px;
   }
   .prompt {
-    bottom: 78px;
+    bottom: 105px;
   }
   article {
     padding: 0;

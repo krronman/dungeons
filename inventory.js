@@ -5,7 +5,7 @@ export function reset(p, id = 0) {
   Object.assign(p, {
     energy: stamina.max,
     tired: false,
-    slots: [{ id, t: 0, upgrades: 0 }, ...Array(9).fill(null)],
+    slots: [{ id, t: 0 }, ...Array(8).fill(null)],
     equipment: Array(4).fill(null),
     slot: 0,
     hp: maxHP,
@@ -25,11 +25,12 @@ export function inventory(p, msg, r) {
   const { i, j, op } = msg,
     s = p.slots;
   if (p.cast) return;
-  if (op === "slot" && valid(i, 5)) p.slot = i;
-  if (op === "swap" && valid(i, 10) && valid(j, 10)) transfer(s, i, j);
+  if (op === "slot" && valid(i, 4)) p.slot = i;
+  if (op === "swap" && valid(i, s.length) && valid(j, s.length))
+    transfer(s, i, j);
   if (
     op === "discard" &&
-    valid(i, 10) &&
+    valid(i, s.length) &&
     (s[i]?.util || s.filter((item) => item && !item.util).length > 1)
   )
     s[i] = null;
@@ -47,7 +48,7 @@ export function inventory(p, msg, r) {
     p.gold >= upgradeCost(s[p.slot])
   ) {
     p.gold -= upgradeCost(s[p.slot]);
-    s[p.slot].upgrades = (s[p.slot].upgrades ?? 0) + 1;
+
     const item = s[p.slot];
     item.t++;
     p.book[item.id] = Math.max(item.t, p.book[item.id]);
@@ -65,7 +66,7 @@ export function inventory(p, msg, r) {
     else s[index] = { util: item.util, t: item.t, count: 1 };
     return;
   }
-  s[index] = { id: item.id, t: item.t, upgrades: 0 };
+  s[index] = { id: item.id, t: item.t };
   if (item.t === 0 && !p.common.includes(item.id)) p.common.push(item.id);
   p.book[item.id] = Math.max(item.t, p.book[item.id] ?? 0);
 }

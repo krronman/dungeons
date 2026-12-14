@@ -34,16 +34,16 @@ test("stack spill, partial merges, full storage and exclusive purchases", () => 
   for (let i = 0; i < 10; i++) inventory(p, take, offer("potion"));
   const s = p.slots;
   assert.deepEqual(
-    s.slice(1, 3).map((i) => i.count),
+    s.slice(2, 4).map((i) => i.count),
     [8, 2],
   );
-  inventory(p, { op: "swap", i: 1, j: 2 });
+  inventory(p, { op: "swap", i: 2, j: 3 });
   assert.deepEqual(
-    s.slice(1, 3).map((i) => i.count),
+    s.slice(2, 4).map((i) => i.count),
     [2, 8],
   );
-  for (let i = 0; i < 7; i++) inventory(p, take, offer("chair"));
-  assert(s.slice(3).every((i) => i.count === 1));
+  for (let i = 0; i < 5; i++) inventory(p, take, offer("chair"));
+  assert(s.slice(4).every((i) => i.count === 1));
   const r = offer("shuriken", 16);
   inventory(p, take, r);
   assert.equal(p.gold, 1000);
@@ -53,9 +53,9 @@ test("stack spill, partial merges, full storage and exclusive purchases", () => 
   assert.equal(q.gold, 984);
   assert.equal(r.offers[0], null);
   inventory(p, take, offer("potion", 12));
-  assert.equal(s[1].count, 3);
+  assert.equal(s[2].count, 3);
   assert.equal(p.gold, 988);
-  p.slot = 1;
+  p.slot = 2;
   inventory(p, take, { type: "forge", offers: [] });
   assert.equal(p.gold, 988);
   assert.deepEqual(p.book, { 0: 0 });
@@ -69,11 +69,11 @@ test("held input consumes once, potion heals 150 and respects max in solo and pa
       g = { ps: Array.from({ length: count }, (_, i) => (i ? player() : p)) };
     floor(g, 1);
     for (let i = 0; i < 2; i++) inventory(p, take, offer("potion"));
-    p.slot = 1;
+    p.slot = 2;
     const input = { fire: true, tap: true },
       inputs = new Map([[p, input]]);
     step(g, inputs);
-    assert.equal(p.slots[1].count, 2);
+    assert.equal(p.slots[2].count, 2);
     p.hp = 20;
     step(g, inputs);
     assert.equal(p.hp, 20);
@@ -81,11 +81,11 @@ test("held input consumes once, potion heals 150 and respects max in solo and pa
     step(g, inputs);
     step(g, inputs);
     assert.equal(p.hp, 170);
-    assert.equal(p.slots[1].count, 1);
+    assert.equal(p.slots[2].count, 1);
     input.tap = true;
     step(g, inputs);
     assert.equal(p.hp, maxHP);
-    assert.equal(p.slots[1], null);
+    assert.equal(p.slots[2], null);
   }
 });
 test("chair pierces once per enemy, shuriken hits nearest only, throws end at three tiles", () => {
@@ -94,15 +94,15 @@ test("chair pierces once per enemy, shuriken hits nearest only, throws end at th
       g = { ps: [p] };
     floor(g, 1);
     inventory(p, take, offer(util));
-    p.slot = 1;
+    p.slot = 2;
     p.buff = 100;
     g.foes = [42, 18, 75].map((x) => ({ x, y: 0, hp: 500 }));
     attack(g, p, { tap: true });
-    assert.equal(p.slots[1], null);
+    assert.equal(p.slots[2], null);
     const b = g.bullets[0];
-    for (let i = 0; i < 8; i++) combat(g);
+    for (let i = 0; i < 9; i++) combat(g);
     assert.equal(g.bullets.length, 0);
-    assert.equal(b.x, util === "chair" ? 48 : 12);
+    assert.equal(b.x, util === "chair" ? 48 : 18);
     assert.deepEqual(
       g.foes.map((e) => e.hp),
       util === "chair" ? [200, 200, 500] : [500, 400, 500],

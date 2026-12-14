@@ -13,7 +13,7 @@ import * as block from "./vendor/fx/impacts/shield-block.js";
 import * as spark from "./vendor/fx/impacts/hit-spark.js";
 import * as crit from "./vendor/fx/impacts/crit-hit.js";
 import * as flash from "./vendor/fx/projectiles/muzzle-pistol.js";
-import { colors } from "./data.js";
+import { colors, playerWidth } from "./data.js";
 const bow = {
   draw(p, t, o) {
     let d = 1 - t / 0.16;
@@ -143,8 +143,9 @@ export function effects(c, g, x, y, dt) {
   for (const b of g.bullets) {
     pen.place(b.x, b.y, false, b.a);
     const tint = hex(colors[b.t]);
-    pen.line(-14, 0, 0, 0, tint);
-    pen.glowLine(-9, 0, 0, 0, 4, tint, 0.6);
+    const trail = b.util ? playerWidth * 0.75 : 14;
+    pen.line(-trail, 0, 0, 0, tint);
+    pen.glowLine(-trail * 0.65, 0, 0, 0, 4, tint, 0.6);
     if (b.util) {
       pen.place(b.x, b.y, false, g.tick * (b.util === "chair" ? 0.38 : 1));
       for (const [x, y, color] of pixels[b.util]) pen.dot(x, y, hex(color));

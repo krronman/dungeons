@@ -1,4 +1,4 @@
-import { weapons, colors } from "./data.js";
+import { weapons, colors, playerWidth } from "./data.js";
 const ink = "#101225",
   gold = "#ffc573",
   mint = "#7afadb";
@@ -80,7 +80,7 @@ export const icons = weapons.map((w) => {
         rect(c, x + 1, y + 1, 1, 1, (x + y) % 3 ? colors[w.v + 1] : "#fffbe6");
     }),
   );
-  for (let i = 0; i <= w.v; i++) rect(c, 11 - i * 2, 11, 1, 1, gold);
+
   return a;
 });
 export function sprite(c, x, y, kind, tone, step = 0) {
@@ -95,7 +95,7 @@ export function sprite(c, x, y, kind, tone, step = 0) {
   box(-7, -5, 14, 10, ink);
   box(-6, -5, 12, 8, tone);
   box(-3, -3, 6, 7, "#353353");
-  box(-8, -12, 16, 10, ink);
+  box(-playerWidth / 2, -12, playerWidth, 10, ink);
   box(-6, -15, 12, 13, ink);
   box(-7, -12, 14, 8, tone);
   box(-5, -14, 10, 6, tone);

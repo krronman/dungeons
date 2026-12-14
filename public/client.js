@@ -1,5 +1,4 @@
 import {
-  tiers,
   classes,
   categories,
   colors,
@@ -12,6 +11,7 @@ import {
 import { icons } from "./art.js";
 import { draw, aim } from "./render.js";
 import { events, clearEffects } from "./effects.js";
+import { motion } from "./motion.js";
 const main = document.querySelector("main"),
   hud = document.querySelector("aside"),
   output = document.querySelector("output");
@@ -91,6 +91,7 @@ function connect(data) {
     if (g) {
       notice("연결이 끊겼습니다");
       clearEffects();
+      motion.reset();
       g = p = null;
       previous = lastHud = "";
       hud.innerHTML = "";
@@ -133,6 +134,7 @@ function connect(data) {
         }
       }
     }
+    motion.push(g, performance.now());
     p = g.actors.find((a) => a.id === g.id);
     if (m.fx?.length) events(m.fx);
     const signature = [
@@ -148,11 +150,12 @@ function connect(data) {
     } else updateEnergy();
   };
 }
+import { canTransfer } from "./utility.js";
 function slot(item, i) {
   let selected = picked === i || (picked < 0 && p.slot === i);
   return button(
     "slot-" + i,
-    (i < 5 ? i + 1 + " " : "") +
+    (i < 4 ? i + 1 + (i < 2 ? " 무기 " : " 도구 ") : "") +
       (item
         ? picture(item) +
           '<br><span style="color:' +
@@ -163,12 +166,15 @@ function slot(item, i) {
               (utilities[item.util].limit > 1 ? " ×" + item.count : "")
             : weapons[item.id].name) +
           "</span>"
-        : "—"),
+        : "—") +
+      (item && !item.util
+        ? '<span class="type-mark">' + images[item.id] + "</span>"
+        : ""),
     selected ? "selected" : "",
   );
 }
 const row = (a, b) =>
-  '<div class="row">' +
+  (a === 0 ? '<div class="row quick">' : '<div class="row">') +
   g.slots
     .slice(a, b)
     .map((s, i) => slot(s, i + a))
@@ -217,23 +223,16 @@ function ui() {
         weapons[p.start].name +
         "　" +
         button("select", "시작 무기 선택") +
-        " " +
-        button("book", "무기 도감") +
-        "<p>이동 ㅣ 방향키 또는 ㅈ · ㅁ · ㄴ · ㅇ<br>공격 ㅣ 마우스 왼쪽　 장비 ㅣ 1~5　 가방 ㅣ ㄷ　 상호작용 ㅣ ㄹ<br>모든 전투를 마치고 민트색 출구에서 ㄹ 키를 누르세요. 이동 중 시프트 키로 질주합니다.</p>" +
+        "<p>이동 ㅣ 방향키 또는 ㅈ · ㅁ · ㄴ · ㅇ<br>공격 ㅣ 마우스 왼쪽　 장비 ㅣ 1~4　 가방 ㅣ ㄷ　 상호작용 ㅣ ㄹ<br>모든 전투를 마치고 민트색 출구에서 ㄹ 키를 누르세요. 이동 중 시프트 키로 질주합니다.</p>" +
         (host
           ? button("start", "원정 시작", "primary")
           : "방장이 시작하기를 기다리는 중") +
         " " +
         button("exit", "나가기"),
     );
-    if (view === "book" || view === "select") {
-      const selecting = view === "select";
+    if (view === "select") {
       html = panel(
-        (selecting
-          ? "<h2>시작 무기 선택</h2><p>일반 등급으로 획득한 무기만 선택할 수 있습니다.</p>"
-          : "<h2>무기 도감　" +
-            Object.keys(save.book).length +
-            " / 30</h2><p>발견한 최고 등급을 표시합니다.</p>") +
+        "<h2>시작 무기 선택</h2><p>일반 등급으로 획득한 무기만 선택할 수 있습니다.</p>" +
           '<div class="grid">' +
           weapons
             .map((w) => {
@@ -244,14 +243,8 @@ function ui() {
                 "<br>" +
                 categories[w.k] +
                 " · " +
-                (selecting
-                  ? available
-                    ? "일반"
-                    : "잠김"
-                  : t == null
-                    ? "미발견"
-                    : "발견 · " + tiers[t]);
-              return selecting && available
+                (available ? "일반" : "잠김");
+              return available
                 ? button(
                     "choose-" + w.id,
                     detail,
@@ -289,7 +282,7 @@ function ui() {
             ? "민트색 출구로 이동"
             : "붉은 방을 정리하세요") +
       '</div><div class="bar">' +
-      row(0, 5) +
+      row(0, 4) +
       '</div><div class="guide">가방 ㄷ　상호작용 ㄹ</div>';
     if (view === "room" && !r) view = "";
     if (!p.hp) {
@@ -312,9 +305,9 @@ function ui() {
         "<h2>소지품　" +
           money +
           "</h2><h3>장비</h3><p>투구 ◇　갑옷 ◇　신발 ◇　보조 ◇</p><h3>가방</h3>" +
-          row(5, 10) +
+          row(4, 9) +
           "<h3>빠른 장비</h3>" +
-          row(0, 5) +
+          row(0, 4) +
           "<p>" +
           label(item) +
           (item?.util ? " · " + utilities[item.util].description : "") +
@@ -326,7 +319,7 @@ function ui() {
               "　사거리 " +
               w.reach
             : "") +
-          "</p><p>두 칸을 눌러 이동하세요. 같은 소모품은 한 칸에 합칩니다.</p>" +
+          "</p><p>끌거나 두 칸을 눌러 이동하세요. 같은 소모품은 한 칸에 합칩니다.</p>" +
           cancel() +
           " " +
           (picked >= 0 && item ? button("discard", "선택한 칸 비우기") : ""),
@@ -376,7 +369,7 @@ function ui() {
         g.floor +
         "층　" +
         money +
-        "　도감 " +
+        "　발견한 무기 " +
         Object.keys(save.book).length +
         "종</p>" +
         (host
@@ -390,6 +383,12 @@ function ui() {
   }
   if (html !== previous) {
     main.innerHTML = html;
+    if (view === "bag")
+      for (const el of main.querySelectorAll('[data-action^="slot-"]')) {
+        el.draggable = true;
+        const img = el.querySelectorAll("img");
+        for (const icon of img) icon.draggable = false;
+      }
     previous = html;
   }
   if (bar !== lastHud) {
@@ -419,6 +418,40 @@ function use() {
   } else if (!["boss", "fight"].includes(r.type)) view = "room";
   ui();
 }
+let dragging = -1;
+function indexAt(e) {
+  const action = e.target.closest('[data-action^="slot-"]')?.dataset.action;
+  return action ? Number(action.slice(5)) : -1;
+}
+function swap(i, j) {
+  if (canTransfer(g.slots, i, j)) send("swap", i, j);
+  else notice("1·2번은 무기, 3·4번은 도구 전용입니다");
+}
+main.ondragstart = (e) => {
+  dragging = indexAt(e);
+  if (view !== "bag" || !g.slots[dragging]) {
+    dragging = -1;
+    e.preventDefault();
+    return;
+  }
+  e.dataTransfer.setData("text/plain", String(dragging));
+};
+main.ondragover = (e) => {
+  if (dragging >= 0 && indexAt(e) >= 0) e.preventDefault();
+};
+main.ondrop = (e) => {
+  e.preventDefault();
+  const dest = indexAt(e);
+  if (view === "bag" && dragging >= 0 && dest >= 0) {
+    swap(dragging, dest);
+    picked = -1;
+    ui();
+  }
+  dragging = -1;
+};
+main.ondragend = () => {
+  dragging = -1;
+};
 document.onclick = (e) => {
   const action = e.target.closest("button")?.dataset.action;
   if (!action) return;
@@ -449,7 +482,6 @@ document.onclick = (e) => {
     case "exit":
       return location.reload();
     case "select":
-    case "book":
       view = op;
       break;
     case "close":
@@ -464,7 +496,7 @@ document.onclick = (e) => {
       if (view !== "bag") send(op, i);
       else if (picked < 0) picked = i;
       else {
-        send("swap", picked, i);
+        swap(picked, i);
         picked = -1;
       }
       break;
@@ -509,7 +541,7 @@ function input() {
     sprint: !!down("ShiftLeft", "ShiftRight"),
     x: down("KeyD", "ArrowRight") - down("KeyA", "ArrowLeft"),
     y: down("KeyS", "ArrowDown") - down("KeyW", "ArrowUp"),
-    a: aim(mouse.x, mouse.y, p),
+    a: aim(mouse.x, mouse.y),
     fire: !view && mouse.fire,
   });
   if (packet !== lastInput && ws.readyState === 1) {
@@ -521,7 +553,7 @@ window.onkeydown = (e) => {
   if (g?.phase !== "play" || e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.code;
   if (
-    !/^(Arrow(Left|Right|Up|Down)|Shift(Left|Right)|Key[WASDEF]|Digit[1-5]|Escape)$/.test(
+    !/^(Arrow(Left|Right|Up|Down)|Shift(Left|Right)|Key[WASDEF]|Digit[1-4]|Escape)$/.test(
       k,
     )
   )
