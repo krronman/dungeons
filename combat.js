@@ -1,6 +1,7 @@
 import { weapons, dist } from "./public/data.js";
 import { inside } from "./public/map.js";
 import { scaled } from "./public/data.js";
+import { utilities, maxHP } from "./public/utility.js";
 const mobs = [
   { hp: 31, speed: 1.1, dmg: 8 },
   { hp: 21, speed: 1.75, dmg: 6 },
@@ -58,7 +59,7 @@ function shoot(g, p, w, b) {
   for (let i = 0; i < w.shots; i++) {
     const a = b.a + (i - (w.shots - 1) / 2) * 0.16;
     const shot = spare.pop() ?? { seen: new Set() };
-    Object.assign(shot, b, {
+    Object.assign(shot, { util: undefined }, b, {
       x: p.x,
       y: p.y,
       a,
@@ -84,12 +85,39 @@ function sweep(g, p, w, b) {
   }
 }
 const actions = [sweep, shoot, shoot, sweep, sweep, sweep];
+function useUtility(g, p, item) {
+  const def = utilities[item.util];
+  if (def.heal) {
+    if (p.hp >= maxHP) return;
+    p.hp = Math.min(maxHP, p.hp + def.heal);
+    emit(g, p, "heal");
+  } else {
+    shoot(
+      g,
+      p,
+      { shots: 1, speed: 6, reach: 3 * 16, pierce: def.pierce },
+      {
+        a: p.a,
+        util: item.util,
+        t: item.t,
+        k: null,
+        crit: 0,
+        damage: def.damage,
+      },
+    );
+  }
+  if (--item.count === 0) p.slots[p.slot] = null;
+}
 export function attack(g, p, input) {
   if (p.guard) p.guard--;
   if (p.cd) p.cd--;
   if (p.hurt) p.hurt--;
   const item = p.slots[p.slot];
   if (!item) return;
+  if (item.util) {
+    if (input.tap) useUtility(g, p, item);
+    return;
+  }
   const w = weapons[item.id];
   if (!p.cd && (input.fire || input.tap)) {
     p.cd = w.wait;
@@ -123,12 +151,26 @@ export function combat(g) {
     )
       return false;
     if (r && !inside(b, r)) return false;
+    let closest = null,
+      nearest = Infinity;
     for (const e of g.foes)
       if (e.hp > 0 && !b.seen.has(e) && dist(b, e) < (e.kind === 3 ? 18 : 11)) {
+        if (b.util === "shuriken") {
+          const d = (e.x - b.x) * b.dx + (e.y - b.y) * b.dy;
+          if (d < nearest) {
+            nearest = d;
+            closest = e;
+          }
+          continue;
+        }
         hit(g, e, b);
         b.seen.add(e);
         if (!--b.left) return false;
       }
+    if (closest) {
+      hit(g, closest, b);
+      return false;
+    }
     return b.range > 0;
   }
   let count = 0;
@@ -142,7 +184,7 @@ export function combat(g) {
     r.state = "clear";
     g.bullets.forEach(recycle);
     g.bullets.length = 0;
-    for (let p of g.ps) p.hp = Math.min(100, p.hp + 25);
+    for (let p of g.ps) p.hp = Math.min(maxHP, p.hp + 25);
     return;
   }
   for (const e of g.foes) {

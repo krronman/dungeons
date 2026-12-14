@@ -38,7 +38,14 @@ function sync(g) {
     item: slots[p.slot],
   }));
   const layout = JSON.stringify([rooms, paths]);
-  const shots = bullets?.map(({ x, y, k, a, t }) => ({ x, y, k, a, t }));
+  const shots = bullets?.map(({ x, y, k, a, t, util }) => ({
+    x,
+    y,
+    k,
+    a,
+    t,
+    util,
+  }));
   const signature =
     phase === "play" && !foes.length && !shots.length && !fx.length
       ? JSON.stringify(actors)
@@ -155,7 +162,7 @@ wss.on("connection", (ws, req) => {
           a: m.a,
           sprint: m.sprint === true,
           fire: m.fire === true,
-          tap: m.fire === true || inputs.get(p)?.tap,
+          tap: (m.fire === true && !inputs.get(p)?.fire) || inputs.get(p)?.tap,
         });
       return;
     }

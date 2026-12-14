@@ -1,4 +1,5 @@
 import { upgradeCost, stamina } from "./public/data.js";
+import { destination, transfer, maxHP } from "./public/utility.js";
 export function reset(p, id = 0) {
   p.common ??= [0];
   Object.assign(p, {
@@ -7,7 +8,7 @@ export function reset(p, id = 0) {
     slots: [{ id, t: 0, upgrades: 0 }, ...Array(9).fill(null)],
     equipment: Array(4).fill(null),
     slot: 0,
-    hp: 100,
+    hp: maxHP,
     buff: 0,
     guard: 0,
     cd: 0,
@@ -25,9 +26,12 @@ export function inventory(p, msg, r) {
     s = p.slots;
   if (p.cast) return;
   if (op === "slot" && valid(i, 5)) p.slot = i;
-  if (op === "swap" && valid(i, 10) && valid(j, 10))
-    [s[i], s[j]] = [s[j], s[i]];
-  if (op === "discard" && valid(i, 10) && s.filter(Boolean).length > 1)
+  if (op === "swap" && valid(i, 10) && valid(j, 10)) transfer(s, i, j);
+  if (
+    op === "discard" &&
+    valid(i, 10) &&
+    (s[i]?.util || s.filter((item) => item && !item.util).length > 1)
+  )
     s[i] = null;
   if (op !== "take" || !r) return;
   if (r.type === "buff" && !p.used.includes(r.type)) {
@@ -38,6 +42,7 @@ export function inventory(p, msg, r) {
   if (
     r.type === "forge" &&
     s[p.slot] &&
+    !s[p.slot].util &&
     s[p.slot].t < 5 &&
     p.gold >= upgradeCost(s[p.slot])
   ) {
@@ -49,12 +54,18 @@ export function inventory(p, msg, r) {
     return;
   }
   if (!valid(i, r.offers.length)) return;
-  const item = r.offers[i],
-    index = s.indexOf(null);
+  const item = r.offers[i];
+  if (!item) return;
+  const index = destination(s, item);
   if (!item || item.cost > p.gold || index < 0) return;
   p.gold -= item.cost;
+  r.offers[i] = null;
+  if (item.util) {
+    if (s[index]) s[index].count++;
+    else s[index] = { util: item.util, t: item.t, count: 1 };
+    return;
+  }
   s[index] = { id: item.id, t: item.t, upgrades: 0 };
   if (item.t === 0 && !p.common.includes(item.id)) p.common.push(item.id);
-  r.offers[i] = null;
   p.book[item.id] = Math.max(item.t, p.book[item.id] ?? 0);
 }

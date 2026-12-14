@@ -1,4 +1,5 @@
 import { generate, inside, move } from "./public/map.js";
+import { maxHP } from "./public/utility.js";
 import { dist, stamina } from "./public/data.js";
 import { reset, inventory, valid } from "./inventory.js";
 import { enter, attack, combat } from "./combat.js";
@@ -21,7 +22,7 @@ export function floor(g, f) {
       y: 0,
       used: [],
       cast: null,
-      hp: Math.min(100, p.hp + 18),
+      hp: Math.min(maxHP, p.hp + 18),
     }),
   );
 }
@@ -30,6 +31,7 @@ export function command(g, p, m) {
     if (
       m.op === "choose" &&
       valid(m.i, 30) &&
+      m.util === undefined &&
       p.common.includes(m.i) &&
       (m.t === undefined || m.t === 0)
     )

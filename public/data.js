@@ -70,6 +70,11 @@ export const weapons = names.flatMap((row, k) =>
     };
   }),
 );
+import { utilities } from "./utility.js";
 export const label = (i) =>
-  i ? tiers[i.t] + " · " + weapons[i.id].name : "빈칸";
+  i
+    ? tiers[i.t] +
+      " · " +
+      (i.util ? utilities[i.util].name : weapons[i.id].name)
+    : "빈칸";
 export const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);

@@ -16,6 +16,27 @@ const main = document.querySelector("main"),
   hud = document.querySelector("aside"),
   output = document.querySelector("output");
 const images = icons.map((c) => '<img src="' + c.toDataURL() + '">');
+import { utilities, maxHP, destination } from "./utility.js";
+import { utilityIcons } from "./utility-art.js";
+const utilityImages = Object.fromEntries(
+  Object.entries(utilityIcons).map(([key, c]) => [
+    key,
+    '<img src="' + c.toDataURL() + '">',
+  ]),
+);
+const picture = (item) =>
+  item.util ? utilityImages[item.util] : images[item.id];
+const hidden = icons.map((icon) => {
+  const mask = document.createElement("canvas");
+  mask.width = icon.width;
+  mask.height = icon.height;
+  const c = mask.getContext("2d");
+  c.drawImage(icon, 0, 0);
+  c.globalCompositeOperation = "source-in";
+  c.fillStyle = "#000";
+  c.fillRect(0, 0, mask.width, mask.height);
+  return '<img alt="미발견" src="' + mask.toDataURL() + '">';
+});
 const errors = {
   full: "방이 가득 찼습니다",
   invalid: "방 번호를 확인하세요",
@@ -133,11 +154,14 @@ function slot(item, i) {
     "slot-" + i,
     (i < 5 ? i + 1 + " " : "") +
       (item
-        ? images[item.id] +
+        ? picture(item) +
           '<br><span style="color:' +
           colors[item.t] +
           '">' +
-          weapons[item.id].name +
+          (item.util
+            ? utilities[item.util].name +
+              (utilities[item.util].limit > 1 ? " ×" + item.count : "")
+            : weapons[item.id].name) +
           "</span>"
         : "—"),
     selected ? "selected" : "",
@@ -216,8 +240,7 @@ function ui() {
               const t = save.book[w.id],
                 available = save.common.includes(w.id);
               let detail =
-                images[w.id] +
-                w.name +
+                (t == null ? hidden[w.id] : images[w.id] + w.name) +
                 "<br>" +
                 categories[w.k] +
                 " · " +
@@ -252,10 +275,11 @@ function ui() {
       money +
       "<br>체력 " +
       p.hp +
-      " / 100" +
+      " / " +
+      maxHP +
       (p.buff ? "　공격 +" + p.buff : "") +
       '<i style="width:' +
-      p.hp +
+      (p.hp * 100) / maxHP +
       '%"></i><div class="energy">기력 <span></span><i></i></div>' +
       (boss
         ? region(g.floor)[3]
@@ -293,6 +317,7 @@ function ui() {
           row(0, 5) +
           "<p>" +
           label(item) +
+          (item?.util ? " · " + utilities[item.util].description : "") +
           (w
             ? "　" +
               categories[w.k] +
@@ -301,10 +326,10 @@ function ui() {
               "　사거리 " +
               w.reach
             : "") +
-          "</p><p>두 칸을 차례로 눌러 교환하세요.</p>" +
+          "</p><p>두 칸을 눌러 이동하세요. 같은 소모품은 한 칸에 합칩니다.</p>" +
           cancel() +
           " " +
-          (picked >= 0 && item ? button("discard", "선택한 무기 버리기") : ""),
+          (picked >= 0 && item ? button("discard", "선택한 칸 비우기") : ""),
       );
     }
     if (view === "room" && r)
@@ -321,7 +346,7 @@ function ui() {
             : r.type === "forge"
               ? button(
                   "take-0",
-                  !p.item
+                  !p.item || p.item.util
                     ? "무기를 선택하세요"
                     : p.item.t === 5
                       ? "최고 등급입니다"
@@ -332,7 +357,7 @@ function ui() {
                     s
                       ? button(
                           "take-" + i,
-                          images[s.id] +
+                          picture(s) +
                             label(s) +
                             (s.cost ? " · 금화 " + s.cost : " · 받기"),
                         )
@@ -444,7 +469,10 @@ document.onclick = (e) => {
       }
       break;
     case "discard":
-      if (g.slots.filter(Boolean).length < 2)
+      if (
+        !g.slots[picked]?.util &&
+        g.slots.filter((s) => s && !s.util).length < 2
+      )
         notice("마지막 무기는 버릴 수 없습니다");
       else send(op, picked);
       picked = -1;
@@ -452,15 +480,15 @@ document.onclick = (e) => {
     case "take": {
       let r = near(),
         s = r.offers[i];
-      if (s && !g.slots.includes(null)) notice("가방을 비워 주세요");
+      if (s && destination(g.slots, s) < 0) notice("가방을 비워 주세요");
       else if (
         (s?.cost ??
-          (r.type === "forge" && p.item && p.item.t < 5
+          (r.type === "forge" && p.item && !p.item.util && p.item.t < 5
             ? upgradeCost(p.item)
             : 0)) > save.gold
       )
         notice("금화가 부족합니다");
-      else if (r.type === "forge" && (!p.item || p.item.t === 5))
+      else if (r.type === "forge" && (!p.item || p.item.util || p.item.t === 5))
         notice("강화할 무기를 선택하세요");
       else send(op, i);
       break;

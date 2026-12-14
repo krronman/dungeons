@@ -24,6 +24,17 @@ const bow = {
   },
   meta: { duration: 0.16 },
 };
+import { pixels } from "./utility-art.js";
+const heal = {
+  meta: { duration: 0.55 },
+  draw(p, t) {
+    for (const x of [-9, 0, 9]) {
+      const y = -t * 36 - Math.abs(x);
+      p.line(x - 3, y, x + 3, y, hex("#69ffac"), 1 - t);
+      p.line(x, y - 3, x, y + 3, -1, 1 - t);
+    }
+  },
+};
 const modules = [slash, bow, flash, block, thrust, axe];
 const small = { layer: document.createElement("canvas") },
   large = { layer: document.createElement("canvas") };
@@ -48,7 +59,8 @@ export function clearEffects() {
 export function events(batch) {
   dirty = true;
   for (const [x, y, k, a, n, t] of batch) {
-    const mod = modules[k] ?? (k === "hit" ? spark : crit);
+    const mod =
+      k === "heal" ? heal : (modules[k] ?? (k === "hit" ? spark : crit));
     const off = mod.meta.actor ? 21 : 0;
     let effect = createFx(mod, {
       x: x - Math.sin(a) * off,
@@ -133,7 +145,10 @@ export function effects(c, g, x, y, dt) {
     const tint = hex(colors[b.t]);
     pen.line(-14, 0, 0, 0, tint);
     pen.glowLine(-9, 0, 0, 0, 4, tint, 0.6);
-    if (b.k === 1) {
+    if (b.util) {
+      pen.place(b.x, b.y, false, g.tick * (b.util === "chair" ? 0.38 : 1));
+      for (const [x, y, color] of pixels[b.util]) pen.dot(x, y, hex(color));
+    } else if (b.k === 1) {
       pen.line(-4, -3, 0, 0, -1);
       pen.line(-4, 3, 0, 0, -1);
     } else pen.disc(0, 0, 2, -1);

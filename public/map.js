@@ -1,4 +1,10 @@
 import { roll } from "./data.js";
+import { utilityDrop } from "./utility.js";
+export function reward(type, random = Math.random) {
+  if ((type === "item" || type === "shop") && random() < 0.5)
+    return utilityDrop(random);
+  return drop();
+}
 const specials = ["item", "buff", "forge", "gift", "item"];
 const stock = 3;
 export const drop = () => ({ id: Math.floor(Math.random() * 30), t: roll() });
@@ -48,7 +54,7 @@ export function generate(f) {
           type === "shop" ? stock : ["item", "gift"].includes(type) ? 1 : 0,
       },
       () => {
-        let item = drop();
+        let item = reward(type);
         return { ...item, cost: type === "shop" ? 8 + item.t * 4 : 0 };
       },
     );

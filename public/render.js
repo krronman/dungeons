@@ -1,6 +1,8 @@
 import { region, rooms, weapons, colors } from "./data.js";
 import { icons, sprite, rect, scene } from "./art.js";
 import { effects } from "./effects.js";
+import { utilityIcons } from "./utility-art.js";
+const icon = (item) => (item.util ? utilityIcons[item.util] : icons[item.id]);
 const canvas = document.querySelector("canvas"),
   c = canvas.getContext("2d");
 const box = (...a) => rect(c, ...a);
@@ -101,7 +103,7 @@ function world(g, p, dt) {
         for (let i = 0; i < 4; i++)
           box(r.x - 9 + i * 2, r.y - 6 + i * 4, 18 - i * 4, 2, accent);
       } else if (r.offers.some(Boolean))
-        c.drawImage(icons[r.offers.find(Boolean).id], r.x - 7, r.y - 8, 16, 16);
+        c.drawImage(icon(r.offers.find(Boolean)), r.x - 7, r.y - 8, 16, 16);
       else {
         c.fillStyle = accent;
         c.fillText(rooms[r.type][0], r.x, r.y + 3);
@@ -172,14 +174,14 @@ function world(g, p, dt) {
             : "#d498ef",
       g.tick % 16 < 8 ? 1 : 0,
     );
-    if (w) {
+    if (a.item) {
       c.save();
       c.translate(
         Math.round(a.x + dx * (11 + phase * 6)),
         Math.round(a.y + dy * (11 + phase * 6)),
       );
-      c.rotate(a.a + 0.78 + phase * 0.6);
-      c.drawImage(icons[w.id], -8, -8, 16, 16);
+      if (w) c.rotate(a.a + 0.78 + phase * 0.6);
+      c.drawImage(icon(a.item), -8, -8, 16, 16);
       c.restore();
     }
     if (a.id === p.id) box(a.x - 2, a.y - 21, 5, 3, "#ffdb75");
