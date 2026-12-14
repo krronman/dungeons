@@ -1,0 +1,162 @@
+import { weapons, dist } from "./public/data.js";
+import { inside } from "./public/map.js";
+const mobs = [
+  { hp: 31, speed: 1.1, dmg: 8 },
+  { hp: 21, speed: 1.75, dmg: 6 },
+  { hp: 55, speed: 0.8, dmg: 12 },
+];
+const bosses = [
+  { hp: 285, speed: 1.3, dmg: 16 },
+  { hp: 380, speed: 1.1, dmg: 20 },
+  { hp: 325, speed: 1.6, dmg: 17 },
+];
+export function enter(g, r) {
+  if (!["fight", "boss"].includes(r.type) || r.state !== "new") return;
+  r.state = "active";
+  g.ps.forEach((p, i) => {
+    p.x = r.x - 80;
+    p.y = r.y - 30 + i * 20;
+  });
+  const boss = r.type === "boss",
+    level = (g.floor - 1) * 0.05;
+  g.foes = Array.from({ length: boss ? 1 : 3 + g.ps.length }, (_, i) => {
+    let kind = boss ? 3 : i % 3,
+      base = boss ? bosses[(g.floor / 10 - 1) % 3] : mobs[kind];
+    const hp = Math.round(base.hp * (1 + level) * (boss ? g.ps.length : 1));
+    return {
+      ...base,
+      hp,
+      max: hp,
+      kind,
+      x: r.x + 30 + (i % 2) * 44,
+      y: r.y + (boss ? 0 : -57 + i * 19),
+      hurt: 0,
+      cd: 0,
+      dmg: Math.round(base.dmg * (1 + level * 0.45)),
+    };
+  });
+}
+const emit = (g, p, k, a = 0, n = 0, t = 0) =>
+  g.fx.push([p.x, p.y, k, a, n, t]);
+function hit(g, e, b) {
+  let crit = Math.random() < b.crit,
+    n = Math.round(b.damage * (crit ? 1.75 : 1));
+  e.hp -= n;
+  e.hurt = 4;
+  emit(g, e, crit ? "critical" : "hit", b.a, n);
+  if (e.hp <= 0) {
+    emit(g, e, "death");
+    for (const p of g.ps) p.gold += e.kind === 3 ? 25 : 3;
+  }
+}
+function shoot(g, p, w, b) {
+  for (let i = 0; i < w.shots; i++) {
+    const a = b.a + (i - (w.shots - 1) / 2) * 0.16;
+    g.bullets.push({
+      ...b,
+      x: p.x,
+      y: p.y,
+      a,
+      dx: w.speed * Math.cos(a),
+      dy: w.speed * Math.sin(a),
+      range: w.reach,
+      speed: w.speed,
+      left: w.pierce,
+      seen: new Set(),
+    });
+  }
+}
+function sweep(g, p, w, b) {
+  for (let e of g.foes) {
+    const d = dist(p, e);
+    if (
+      e.hp > 0 &&
+      d <= w.reach + 6 &&
+      (d < 9 ||
+        Math.cos(Math.atan2(e.y - p.y, e.x - p.x) - b.a) >= Math.cos(w.arc))
+    )
+      hit(g, e, b);
+  }
+}
+const actions = [sweep, shoot, shoot, sweep, sweep, sweep];
+export function attack(g, p, input) {
+  if (p.guard) p.guard--;
+  if (p.cd) p.cd--;
+  if (p.hurt) p.hurt--;
+  const item = p.slots[p.slot];
+  if (!item) return;
+  const w = weapons[item.id];
+  if (!p.cd && (input.fire || input.tap)) {
+    p.cd = w.wait;
+    p.cast = { time: w.wind, a: p.a };
+  }
+  if (p.cast && !--p.cast.time) {
+    const a = p.cast.a;
+    p.cast = null;
+    p.guard = w.guard;
+    emit(g, p, w.k, a, w.reach, item.t);
+    actions[w.k](g, p, w, {
+      a,
+      k: w.k,
+      t: item.t,
+      crit: w.crit,
+      damage: (w.power + p.buff) * (1 + item.t * 0.25),
+    });
+  }
+}
+export function combat(g) {
+  const r = g.rooms.find((r) => r.state === "active");
+  g.bullets = g.bullets.filter((b) => {
+    b.x += b.dx;
+    b.y += b.dy;
+    b.range -= b.speed;
+    if (
+      !g.rooms.some((room) => inside(b, room)) &&
+      !g.paths.some(
+        (q) => Math.abs(b.x - q.x) <= q.w && Math.abs(b.y - q.y) <= q.h,
+      )
+    )
+      return false;
+    if (r && !inside(b, r)) return false;
+    for (const e of g.foes)
+      if (e.hp > 0 && !b.seen.has(e) && dist(b, e) < (e.kind === 3 ? 18 : 11)) {
+        hit(g, e, b);
+        b.seen.add(e);
+        if (!--b.left) return false;
+      }
+    return b.range > 0;
+  });
+  if (!r) return;
+  g.foes = g.foes.filter((e) => e.hp > 0);
+  if (!g.foes.length) {
+    r.state = "clear";
+    g.bullets = [];
+    for (let p of g.ps) p.hp = Math.min(100, p.hp + 25);
+    return;
+  }
+  for (const e of g.foes) {
+    if (e.hurt) e.hurt--;
+    if (e.cd) e.cd--;
+    const p = g.ps
+      .filter((p) => p.hp > 0)
+      .sort((a, b) => dist(e, a) - dist(e, b))[0];
+    if (!p) break;
+    const d = dist(e, p),
+      a = Math.atan2(p.y - e.y, p.x - e.x);
+    if (d > (e.kind === 3 ? 22 : 13)) {
+      let speed = e.hurt
+        ? 0
+        : e.speed * (e.kind === 3 && g.tick % 90 < 16 ? 2.7 : 1);
+      e.x += Math.cos(a) * speed;
+      e.y += Math.sin(a) * speed;
+    } else if (!e.cd && !p.hurt) {
+      e.cd = 27;
+      if (p.guard) emit(g, p, 3, a + Math.PI);
+      else {
+        p.hp = Math.max(0, p.hp - e.dmg);
+        p.hurt = 15;
+        emit(g, p, "hit", a, e.dmg);
+      }
+    }
+  }
+}
