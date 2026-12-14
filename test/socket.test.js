@@ -34,19 +34,24 @@ test(
     );
     let { code } = await a.request({ op: "create", max: 2 });
     assert.match(code, /^\d{6}$/);
-    const join = { op: "join", code, book: { 0: 0, 9: 4 }, gold: 23 };
+    const join = { op: "join", code, book: { 0: 0, 9: 4, 8: 0 }, gold: 23 };
     let state = await b.request(join);
     assert.equal(state.actors.length, 2);
     assert.equal(state.own[1][9], 4);
     assert.equal((await c.request(join)).err, "full");
     assert.equal((await b.request({ op: "start" })).phase, "lobby");
-    await b.request({ op: "choose", i: 9 });
+    assert.equal((await b.request({ op: "choose", i: 9 })).actors[1].start, 0);
+    assert.equal(
+      (await b.request({ op: "choose", i: 8, t: 3 })).actors[1].start,
+      0,
+    );
+    await b.request({ op: "choose", i: 8 });
     let next = b.request();
     a.close();
     assert.equal((await next).actors[0].id, state.id);
     state = await b.request({ op: "start" });
     assert.equal(state.phase, "play");
-    assert.equal(state.actors[0].item.id, 9);
+    assert.equal(state.actors[0].item.id, 8);
     assert.equal(state.actors[0].item.t, 0);
     assert.equal((await c.request(join)).err, "running");
   },

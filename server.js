@@ -33,16 +33,36 @@ function send(ws, msg) {
 function sync(g) {
   const { phase, code, max, ps, rooms, paths, foes, bullets, fx, floor, tick } =
     g;
-  const actors = ps.map(({ book, slots, equipment, used, ...p }) => ({
+  const actors = ps.map(({ book, slots, equipment, used, common, ...p }) => ({
     ...p,
     item: slots[p.slot],
   }));
+  const layout = JSON.stringify([rooms, paths]);
+  const shots = bullets?.map(({ x, y, k, a, t }) => ({ x, y, k, a, t }));
+  const signature =
+    phase === "play" && !foes.length && !shots.length && !fx.length
+      ? JSON.stringify(actors)
+      : null;
   for (let p of ps) {
     const c = clients.get(p),
       ws = c.ws;
     if (ws.bufferedAmount >= 65536) continue;
-    let own = JSON.stringify([p.gold, p.book, p.slots, p.equipment, p.used]);
-    const layout = JSON.stringify([rooms, paths]);
+    let own = JSON.stringify([
+      p.gold,
+      p.book,
+      p.slots,
+      p.equipment,
+      p.used,
+      p.common,
+    ]);
+    if (
+      signature &&
+      signature === c.signature &&
+      layout === c.layout &&
+      own === c.own
+    )
+      continue;
+    c.signature = signature;
     send(ws, {
       phase,
       code,
@@ -52,7 +72,7 @@ function sync(g) {
       floor,
       tick,
       foes,
-      bullets,
+      bullets: shots,
       fx,
       own: own === c.own ? undefined : JSON.parse(own),
       layout: layout === c.layout ? undefined : [rooms, paths],
@@ -109,6 +129,13 @@ wss.on("connection", (ws, req) => {
       };
       for (let i = 0; i < 30; i++)
         if (valid(m.book?.[i], 6)) p.book[i] = m.book[i];
+      p.common = [0];
+      for (let i = 1; i < 30; i++)
+        if (
+          p.book[i] === 0 ||
+          (p.book[i] != null && Array.isArray(m.common) && m.common.includes(i))
+        )
+          p.common.push(i);
       reset(p);
       g.ps.push(p);
       clients.set(p, { ws });
@@ -126,6 +153,7 @@ wss.on("connection", (ws, req) => {
           x: m.x,
           y: m.y,
           a: m.a,
+          sprint: m.sprint === true,
           fire: m.fire === true,
           tap: m.fire === true || inputs.get(p)?.tap,
         });
@@ -133,7 +161,11 @@ wss.on("connection", (ws, req) => {
     }
     if (g.phase === "win" && m.op === "continue" && p === g.ps[0])
       floor(g, g.floor + 1);
-    else command(g, p, m);
+    else {
+      const previous = g.floor;
+      command(g, p, m);
+      if (g.floor !== previous) for (const q of g.ps) inputs.delete(q);
+    }
     if (g.phase !== "play") {
       for (const q of g.ps) inputs.delete(q);
       sync(g);

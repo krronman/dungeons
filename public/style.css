@@ -1,3 +1,16 @@
+.energy {
+  font-size: 0.8em;
+  margin: 5px 0;
+}
+.energy i {
+  background: #60ebc0;
+  transform-origin: left;
+  transition: transform 45ms linear;
+}
+.grid button:disabled {
+  cursor: default;
+  color: #adb4cd;
+}
 * {
   box-sizing: border-box;
 }

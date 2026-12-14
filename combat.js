@@ -1,14 +1,15 @@
 import { weapons, dist } from "./public/data.js";
 import { inside } from "./public/map.js";
+import { scaled } from "./public/data.js";
 const mobs = [
   { hp: 31, speed: 1.1, dmg: 8 },
   { hp: 21, speed: 1.75, dmg: 6 },
   { hp: 55, speed: 0.8, dmg: 12 },
 ];
 const bosses = [
-  { hp: 285, speed: 1.3, dmg: 16 },
-  { hp: 380, speed: 1.1, dmg: 20 },
-  { hp: 325, speed: 1.6, dmg: 17 },
+  { hp: 310, speed: 1.3, dmg: 17 },
+  { hp: 310, speed: 1.1, dmg: 17 },
+  { hp: 310, speed: 1.6, dmg: 17 },
 ];
 export function enter(g, r) {
   if (!["fight", "boss"].includes(r.type) || r.state !== "new") return;
@@ -17,12 +18,11 @@ export function enter(g, r) {
     p.x = r.x - 80;
     p.y = r.y - 30 + i * 20;
   });
-  const boss = r.type === "boss",
-    level = (g.floor - 1) * 0.05;
+  const boss = r.type === "boss";
   g.foes = Array.from({ length: boss ? 1 : 3 + g.ps.length }, (_, i) => {
     let kind = boss ? 3 : i % 3,
       base = boss ? bosses[(g.floor / 10 - 1) % 3] : mobs[kind];
-    const hp = Math.round(base.hp * (1 + level) * (boss ? g.ps.length : 1));
+    const { hp, dmg } = scaled(base, g.floor, boss ? g.ps.length : 1);
     return {
       ...base,
       hp,
@@ -32,7 +32,7 @@ export function enter(g, r) {
       y: r.y + (boss ? 0 : -57 + i * 19),
       hurt: 0,
       cd: 0,
-      dmg: Math.round(base.dmg * (1 + level * 0.45)),
+      dmg,
     };
   });
 }
@@ -49,11 +49,16 @@ function hit(g, e, b) {
     for (const p of g.ps) p.gold += e.kind === 3 ? 25 : 3;
   }
 }
+const spare = [];
+function recycle(b) {
+  b.seen.clear();
+  if (spare.length < 128) spare.push(b);
+}
 function shoot(g, p, w, b) {
   for (let i = 0; i < w.shots; i++) {
     const a = b.a + (i - (w.shots - 1) / 2) * 0.16;
-    g.bullets.push({
-      ...b,
+    const shot = spare.pop() ?? { seen: new Set() };
+    Object.assign(shot, b, {
       x: p.x,
       y: p.y,
       a,
@@ -62,8 +67,8 @@ function shoot(g, p, w, b) {
       range: w.reach,
       speed: w.speed,
       left: w.pierce,
-      seen: new Set(),
     });
+    g.bullets.push(shot);
   }
 }
 function sweep(g, p, w, b) {
@@ -106,7 +111,7 @@ export function attack(g, p, input) {
 }
 export function combat(g) {
   const r = g.rooms.find((r) => r.state === "active");
-  g.bullets = g.bullets.filter((b) => {
+  function advance(b) {
     b.x += b.dx;
     b.y += b.dy;
     b.range -= b.speed;
@@ -125,21 +130,34 @@ export function combat(g) {
         if (!--b.left) return false;
       }
     return b.range > 0;
-  });
+  }
+  let count = 0;
+  for (const b of g.bullets)
+    if (advance(b)) g.bullets[count++] = b;
+    else recycle(b);
+  g.bullets.length = count;
   if (!r) return;
   g.foes = g.foes.filter((e) => e.hp > 0);
   if (!g.foes.length) {
     r.state = "clear";
-    g.bullets = [];
+    g.bullets.forEach(recycle);
+    g.bullets.length = 0;
     for (let p of g.ps) p.hp = Math.min(100, p.hp + 25);
     return;
   }
   for (const e of g.foes) {
     if (e.hurt) e.hurt--;
     if (e.cd) e.cd--;
-    const p = g.ps
-      .filter((p) => p.hp > 0)
-      .sort((a, b) => dist(e, a) - dist(e, b))[0];
+    let p,
+      best = Infinity;
+    for (const candidate of g.ps)
+      if (candidate.hp) {
+        let distance = dist(e, candidate);
+        if (distance < best) {
+          best = distance;
+          p = candidate;
+        }
+      }
     if (!p) break;
     const d = dist(e, p),
       a = Math.atan2(p.y - e.y, p.x - e.x);

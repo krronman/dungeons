@@ -14,7 +14,10 @@ test("500 floors: spanning tree, traversable centerlines and schedule", () => {
   for (let f = 1; f <= 500; f++) {
     let m = generate(f),
       rs = m.rooms;
-    assert(rs.length >= 2 && rs.length <= 5);
+    assert(rs.length >= 3 && rs.length <= 6);
+    assert.equal(rs.at(-1).type, "exit");
+    assert(!walk(m, rs.at(-1)));
+    rs.at(-1).state = "open";
     assert.equal(m.paths.length, rs.length - 1);
     assert.equal(
       rs.some((r) => r.type === "boss"),
@@ -48,8 +51,8 @@ test("six families, exact percentile boundaries", () => {
   for (let i = 0; i < 6; i++)
     assert.equal(weapons.filter((w) => w.k === i).length, 5);
   let bins = weights.map(() => 0);
-  for (let n = 0; n < 100; n++) bins[roll(n)]++;
-  assert.deepEqual(bins, [37, 30, 17, 10, 5, 1]);
+  for (let n = 0; n < 1000; n++) bins[roll(n)]++;
+  assert.deepEqual(bins, [425, 350, 160, 50, 10, 5]);
 });
 test("party lock, final hit, revisit, next floor and boss transition", () => {
   for (let f = 1; f <= 20; f++) {
@@ -69,7 +72,7 @@ test("party lock, final hit, revisit, next floor and boss transition", () => {
         if (g.foes.length) assert.equal(r.state, "active");
       }
       assert.equal(r.state, "clear");
-      assert(g.paths.every((q) => walk(g, q)));
+      assert(g.paths.slice(0, -1).every((q) => walk(g, q)));
       p.x = p.y = 0;
       step(g, new Map());
       p.x = r.x;
@@ -78,7 +81,14 @@ test("party lock, final hit, revisit, next floor and boss transition", () => {
       assert.equal(g.foes.length, 0);
     }
     assert(ready(g));
+    step(g, new Map());
     p.x = p.y = 0;
+    command(g, p, { op: "next" });
+    assert.equal(g.floor, f);
+    assert.equal(g.phase, "play");
+    const exit = g.rooms.at(-1);
+    p.x = exit.x;
+    p.y = exit.y;
     command(g, p, { op: "next" });
     if (f % 10 === 0) assert.equal(g.phase, "win");
     else assert.equal(g.floor, f + 1);

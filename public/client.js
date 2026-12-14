@@ -11,7 +11,7 @@ import {
 } from "./data.js";
 import { icons } from "./art.js";
 import { draw, aim } from "./render.js";
-import { events } from "./effects.js";
+import { events, clearEffects } from "./effects.js";
 const main = document.querySelector("main"),
   hud = document.querySelector("aside"),
   output = document.querySelector("output");
@@ -22,6 +22,7 @@ const errors = {
   running: "이미 시작한 방입니다",
 };
 const key = "moon.v1";
+import { upgradeCost, stamina } from "./data.js";
 let save = { gold: 0, book: { 0: 0 } };
 try {
   Object.assign(save, JSON.parse(localStorage.getItem(key)));
@@ -68,6 +69,7 @@ function connect(data) {
   ws.onclose = () => {
     if (g) {
       notice("연결이 끊겼습니다");
+      clearEffects();
       g = p = null;
       previous = lastHud = "";
       hud.innerHTML = "";
@@ -83,19 +85,26 @@ function connect(data) {
     }
     if (!g) notice("");
     if (m.phase !== g?.phase || m.floor !== g?.floor) {
+      if (g && m.phase !== "play") {
+        g.rooms = [];
+        g.paths = [];
+        g.layout = null;
+      }
       view = "";
+      clearEffects();
+      lastInput = "";
       picked = -1;
       keys.clear();
       mouse.fire = false;
     }
-    g = { ...g, ...m };
+    g = Object.assign(g ?? {}, m);
     if (m.layout) [g.rooms, g.paths] = m.layout;
     if (m.own) {
-      let [gold, book, slots, equipment, used] = m.own;
+      let [gold, book, slots, equipment, used, common] = m.own;
       Object.assign(g, { slots, equipment, used });
-      const data = JSON.stringify({ gold, book });
+      const data = JSON.stringify({ gold, book, common });
       if (data !== JSON.stringify(save)) {
-        save = { gold, book };
+        save = { gold, book, common };
         try {
           localStorage.setItem(key, data);
         } catch {
@@ -104,8 +113,18 @@ function connect(data) {
       }
     }
     p = g.actors.find((a) => a.id === g.id);
-    if (m.fx) events(m.fx);
-    ui();
+    if (m.fx?.length) events(m.fx);
+    const signature = [
+      p.hp,
+      p.slot,
+      p.buff,
+      g.foes?.length,
+      nearSafe()?.type,
+    ].join("/");
+    if (g.phase !== "play" || signature !== g.uiKey || m.own || m.layout) {
+      g.uiKey = signature;
+      ui();
+    } else updateEnergy();
   };
 }
 function slot(item, i) {
@@ -173,39 +192,55 @@ function ui() {
         images[p.start] +
         weapons[p.start].name +
         "　" +
-        button("book", "무기 도감 · 변경") +
-        "<p>이동 ㅣ 방향키 또는 ㅈ · ㅁ · ㄴ · ㅇ<br>공격 ㅣ 마우스 왼쪽　 장비 ㅣ 1~5　 가방 ㅣ ㄷ　 상호작용 ㅣ ㄹ<br>모든 전투를 마치고 시작 방의 계단으로 돌아오세요.</p>" +
+        button("select", "시작 무기 선택") +
+        " " +
+        button("book", "무기 도감") +
+        "<p>이동 ㅣ 방향키 또는 ㅈ · ㅁ · ㄴ · ㅇ<br>공격 ㅣ 마우스 왼쪽　 장비 ㅣ 1~5　 가방 ㅣ ㄷ　 상호작용 ㅣ ㄹ<br>모든 전투를 마치고 민트색 출구에서 ㄹ 키를 누르세요. 이동 중 시프트 키로 질주합니다.</p>" +
         (host
           ? button("start", "원정 시작", "primary")
           : "방장이 시작하기를 기다리는 중") +
         " " +
         button("exit", "나가기"),
     );
-    if (view === "book")
+    if (view === "book" || view === "select") {
+      const selecting = view === "select";
       html = panel(
-        "<h2>무기 도감　" +
-          Object.keys(save.book).length +
-          ' / 30</h2><p>발견한 최고 등급입니다. 시작 장비는 일반 등급입니다.</p><div class="grid">' +
+        (selecting
+          ? "<h2>시작 무기 선택</h2><p>일반 등급으로 획득한 무기만 선택할 수 있습니다.</p>"
+          : "<h2>무기 도감　" +
+            Object.keys(save.book).length +
+            " / 30</h2><p>발견한 최고 등급을 표시합니다.</p>") +
+          '<div class="grid">' +
           weapons
             .map((w) => {
-              let t = save.book[w.id];
-              return t == null
-                ? "<button disabled>" + categories[w.k] + " · 미발견</button>"
-                : button(
+              const t = save.book[w.id],
+                available = save.common.includes(w.id);
+              let detail =
+                images[w.id] +
+                w.name +
+                "<br>" +
+                categories[w.k] +
+                " · " +
+                (selecting
+                  ? available
+                    ? "일반"
+                    : "잠김"
+                  : t == null
+                    ? "미발견"
+                    : "발견 · " + tiers[t]);
+              return selecting && available
+                ? button(
                     "choose-" + w.id,
-                    images[w.id] +
-                      w.name +
-                      "<br>" +
-                      categories[w.k] +
-                      " · " +
-                      tiers[t],
+                    detail,
                     p.start === w.id ? "selected" : "",
-                  );
+                  )
+                : "<button disabled>" + detail + "</button>";
             })
             .join("") +
           "</div><hr>" +
           cancel(),
       );
+    }
   } else if (g.phase === "play") {
     const boss = g.foes.some((e) => e.kind === 3);
     bar =
@@ -221,13 +256,13 @@ function ui() {
       (p.buff ? "　공격 +" + p.buff : "") +
       '<i style="width:' +
       p.hp +
-      '%"></i>' +
+      '%"></i><div class="energy">기력 <span></span><i></i></div>' +
       (boss
         ? region(g.floor)[3]
         : g.foes.length
           ? "남은 적 " + g.foes.length
           : ready()
-            ? "계단으로 귀환"
+            ? "민트색 출구로 이동"
             : "붉은 방을 정리하세요") +
       '</div><div class="bar">' +
       row(0, 5) +
@@ -239,12 +274,12 @@ function ui() {
         '<div class="prompt">쓰러짐 · 동료가 방을 정리하면 부활합니다</div>';
     } else if (
       r &&
-      (!["fight", "boss", "start"].includes(r.type) ||
-        (r.type === "start" && ready()))
+      (!["fight", "boss", "start", "exit"].includes(r.type) ||
+        (r.type === "exit" && ready()))
     )
       bar +=
         '<div class="prompt">' +
-        button("use", r.type === "start" ? "다음 층으로" : rooms[r.type]) +
+        button("use", r.type === "exit" ? "다음 층으로" : rooms[r.type]) +
         "</div>";
     if (view === "bag") {
       let item = g.slots[picked < 0 ? p.slot : picked],
@@ -284,7 +319,14 @@ function ui() {
               ? "축복을 받았습니다"
               : button("take-0", "이번 원정 공격력 +3")
             : r.type === "forge"
-              ? button("take-0", "현재 무기 한 등급 강화 · 금화 8")
+              ? button(
+                  "take-0",
+                  !p.item
+                    ? "무기를 선택하세요"
+                    : p.item.t === 5
+                      ? "최고 등급입니다"
+                      : "한 등급 강화 · 금화 " + upgradeCost(p.item),
+                )
               : r.offers
                   .map((s, i) =>
                     s
@@ -329,6 +371,16 @@ function ui() {
     hud.innerHTML = bar;
     lastHud = bar;
   }
+  updateEnergy();
+}
+function updateEnergy() {
+  const energy = hud.querySelector(".energy");
+  if (energy) {
+    energy.querySelector("span").textContent =
+      Math.ceil(p.energy) + " / " + stamina.max;
+    energy.querySelector("i").style.transform =
+      "scaleX(" + p.energy / stamina.max + ")";
+  }
 }
 function nearSafe() {
   return g.rooms && near();
@@ -336,7 +388,8 @@ function nearSafe() {
 function use() {
   let r = near();
   if (!r) return;
-  if (r.type === "start") {
+  if (r.type === "start") return;
+  if (r.type === "exit") {
     if (ready()) send("next");
   } else if (!["boss", "fight"].includes(r.type)) view = "room";
   ui();
@@ -370,8 +423,9 @@ document.onclick = (e) => {
       });
     case "exit":
       return location.reload();
+    case "select":
     case "book":
-      view = "book";
+      view = op;
       break;
     case "close":
       view = "";
@@ -399,7 +453,12 @@ document.onclick = (e) => {
       let r = near(),
         s = r.offers[i];
       if (s && !g.slots.includes(null)) notice("가방을 비워 주세요");
-      else if ((s?.cost ?? (r.type === "forge" ? 8 : 0)) > save.gold)
+      else if (
+        (s?.cost ??
+          (r.type === "forge" && p.item && p.item.t < 5
+            ? upgradeCost(p.item)
+            : 0)) > save.gold
+      )
         notice("금화가 부족합니다");
       else if (r.type === "forge" && (!p.item || p.item.t === 5))
         notice("강화할 무기를 선택하세요");
@@ -413,21 +472,31 @@ document.onclick = (e) => {
   }
   ui();
 };
+let lastInput = "";
 function input() {
   if (g?.phase !== "play") return;
   const down = (a, b) => Number(!view && (keys.has(a) || keys.has(b)));
-  send({
+  const packet = JSON.stringify({
     op: "input",
+    sprint: !!down("ShiftLeft", "ShiftRight"),
     x: down("KeyD", "ArrowRight") - down("KeyA", "ArrowLeft"),
     y: down("KeyS", "ArrowDown") - down("KeyW", "ArrowUp"),
     a: aim(mouse.x, mouse.y, p),
     fire: !view && mouse.fire,
   });
+  if (packet !== lastInput && ws.readyState === 1) {
+    ws.send(packet);
+    lastInput = packet;
+  }
 }
 window.onkeydown = (e) => {
   if (g?.phase !== "play" || e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.code;
-  if (!/^(Arrow(Left|Right|Up|Down)|Key[WASDEF]|Digit[1-5]|Escape)$/.test(k))
+  if (
+    !/^(Arrow(Left|Right|Up|Down)|Shift(Left|Right)|Key[WASDEF]|Digit[1-5]|Escape)$/.test(
+      k,
+    )
+  )
     return;
   e.preventDefault();
   if (e.repeat) return;

@@ -14,7 +14,21 @@ export function aim(x, y, p) {
     (x * canvas.width) / innerWidth + camX - p.x,
   );
 }
-function tile(x, y, w, h, color, passage = false) {
+const tiles = new WeakMap();
+function tile(key, x, y, w, h, color, passage = false) {
+  let cached = tiles.get(key);
+  if (!cached) {
+    cached = document.createElement("canvas");
+    cached.width = w + 10;
+    cached.height = h + 15;
+    const ctx = cached.getContext("2d");
+    ctx.translate(5 - x, 10 - y);
+    paintTile((...args) => rect(ctx, ...args), x, y, w, h, color, passage);
+    tiles.set(key, cached);
+  }
+  c.drawImage(cached, x - 5, y - 10);
+}
+function paintTile(box, x, y, w, h, color, passage) {
   if (passage) {
     if (w > h) {
       box(x, y - 5, w, h + 10, "#202339");
@@ -61,7 +75,12 @@ function world(g, p, dt) {
   c.textAlign = "center";
   c.font = "bold 10px sans-serif";
   for (const r of g.rooms) {
-    tile(r.x - 112, r.y - 80, 224, 160, base);
+    if (
+      Math.abs(r.x - X - w / 2) > w / 2 + 120 ||
+      Math.abs(r.y - Y - h / 2) > h / 2 + 96
+    )
+      continue;
+    tile(r, r.x - 112, r.y - 80, 224, 160, base);
     for (let dx of [-99, 99])
       for (let dy of [-68, 68]) {
         box(r.x + dx - 4, r.y + dy - 6, 8, 13, "#1c2032");
@@ -78,7 +97,7 @@ function world(g, p, dt) {
       box(r.x - 15, r.y - 9, 30, 22, "#121b30");
       box(r.x - 13, r.y - 10, 26, 20, accent);
       box(r.x - 11, r.y - 8, 22, 16, "#22243b");
-      if (r.type === "start") {
+      if (r.type === "exit") {
         for (let i = 0; i < 4; i++)
           box(r.x - 9 + i * 2, r.y - 6 + i * 4, 18 - i * 4, 2, accent);
       } else if (r.offers.some(Boolean))
@@ -90,19 +109,30 @@ function world(g, p, dt) {
     }
   }
   for (let q of g.paths) {
-    tile(q.x - q.w, q.y - q.h, q.w * 2, q.h * 2, base, true);
+    if (
+      Math.abs(q.x - X - w / 2) > w / 2 + 76 ||
+      Math.abs(q.y - Y - h / 2) > h / 2 + 76
+    )
+      continue;
+    tile(q, q.x - q.w, q.y - q.h, q.w * 2, q.h * 2, base, true);
     for (let r of [g.rooms[q.a], g.rooms[q.b]]) {
       const vertical = r.x === q.x,
         x = r.x + Math.sign(q.x - r.x) * 112,
         y = r.y + Math.sign(q.y - r.y) * 80;
       for (let d = -24; d <= 24; d += 6)
-        if (Math.abs(d) === 24 || r.state === "active")
+        if (
+          Math.abs(d) === 24 ||
+          r.state === "active" ||
+          (g.rooms[q.b].state === "locked" && r === g.rooms[q.a])
+        )
           box(
             x + (vertical ? d : 0) - 3,
             y + (vertical ? 0 : d) - 3,
             6,
             6,
-            r.state === "active" ? "#ff634e" : accent,
+            r.state === "active" || g.rooms[q.b].state === "locked"
+              ? "#ff634e"
+              : accent,
           );
     }
   }
@@ -172,13 +202,17 @@ function world(g, p, dt) {
       r.y / 16 - 4,
       12,
       8,
-      r.state === "clear"
-        ? accent
-        : ["boss", "fight"].includes(r.type)
-          ? "#fc6e76"
-          : r.type === "start"
-            ? "#c3c2df"
-            : "#ffd280",
+      r.type === "exit"
+        ? r.state === "locked"
+          ? "#73788e"
+          : "#66ffd5"
+        : r.state === "clear"
+          ? accent
+          : ["boss", "fight"].includes(r.type)
+            ? "#fc6e76"
+            : r.type === "start"
+              ? "#c3c2df"
+              : "#ffd280",
     );
   box(p.x / 16 - 1, p.y / 16 - 1, 3, 3, "#fff");
   c.restore();

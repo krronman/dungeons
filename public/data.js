@@ -2,8 +2,8 @@ export const categories = ["검", "활", "마력총", "방패", "창", "도끼"]
   classes = ["길잡이"],
   tiers = ["일반", "고급", "희귀", "유일", "전설", "신화"],
   colors = ["#cedbea", "#75eda1", "#58cfff", "#bd91ff", "#ffc05a", "#ff709a"],
-  weights = [37, 30, 17, 10, 5, 1];
-export function roll(n = Math.floor(Math.random() * 100)) {
+  weights = [425, 350, 160, 50, 10, 5];
+export function roll(n = Math.floor(Math.random() * 1000)) {
   return weights.findIndex((w) => (n -= w) < 0);
 }
 export const regions = [
@@ -12,8 +12,20 @@ export const regions = [
   ["달빛 지하묘지", "#39385e", "#ba9afa", "달의 망령"],
 ];
 export const region = (f) => regions[Math.floor((f - 1) / 10) % regions.length];
+export const stamina = { max: 100, drain: 20, regen: 15, restart: 20 };
+export const baseCost = 100;
+export const upgradeCost = (item) => baseCost * 2 ** (item?.upgrades ?? 0);
+export const scaling = { hp: 0.055, damage: 0.032 };
+export function scaled(base, f, party = 1) {
+  const depth = f - 1;
+  return {
+    hp: Math.round(base.hp * (1 + depth * scaling.hp) * party),
+    dmg: Math.round(base.dmg * (1 + depth * scaling.damage)),
+  };
+}
 export const rooms = {
-  start: "귀환의 문",
+  start: "시작 지점",
+  exit: "출구",
   fight: "전투실",
   boss: "왕좌",
   shop: "상점",

@@ -1,6 +1,10 @@
+import { upgradeCost, stamina } from "./public/data.js";
 export function reset(p, id = 0) {
+  p.common ??= [0];
   Object.assign(p, {
-    slots: [{ id, t: 0 }, ...Array(9).fill(null)],
+    energy: stamina.max,
+    tired: false,
+    slots: [{ id, t: 0, upgrades: 0 }, ...Array(9).fill(null)],
     equipment: Array(4).fill(null),
     slot: 0,
     hp: 100,
@@ -31,8 +35,14 @@ export function inventory(p, msg, r) {
     p.buff += 3;
     return;
   }
-  if (r.type === "forge" && s[p.slot] && s[p.slot].t < 5 && p.gold >= 8) {
-    p.gold -= 8;
+  if (
+    r.type === "forge" &&
+    s[p.slot] &&
+    s[p.slot].t < 5 &&
+    p.gold >= upgradeCost(s[p.slot])
+  ) {
+    p.gold -= upgradeCost(s[p.slot]);
+    s[p.slot].upgrades = (s[p.slot].upgrades ?? 0) + 1;
     const item = s[p.slot];
     item.t++;
     p.book[item.id] = Math.max(item.t, p.book[item.id]);
@@ -43,7 +53,8 @@ export function inventory(p, msg, r) {
     index = s.indexOf(null);
   if (!item || item.cost > p.gold || index < 0) return;
   p.gold -= item.cost;
-  s[index] = { id: item.id, t: item.t };
+  s[index] = { id: item.id, t: item.t, upgrades: 0 };
+  if (item.t === 0 && !p.common.includes(item.id)) p.common.push(item.id);
   r.offers[i] = null;
   p.book[item.id] = Math.max(item.t, p.book[item.id] ?? 0);
 }

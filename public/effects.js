@@ -25,11 +25,28 @@ const bow = {
   meta: { duration: 0.16 },
 };
 const modules = [slash, bow, flash, block, thrust, axe];
+const small = { layer: document.createElement("canvas") },
+  large = { layer: document.createElement("canvas") };
 let active = [],
   f,
-  layer = document.createElement("canvas"),
+  layer,
   img;
+const pool = [];
+let elapsed = 0,
+  dirty = true,
+  frameX,
+  frameY;
+function release(e) {
+  e.effect = null;
+  if (pool.length < 48) pool.push(e);
+}
+export function clearEffects() {
+  dirty = true;
+  elapsed = 0;
+  while (active.length) release(active.pop());
+}
 export function events(batch) {
+  dirty = true;
   for (const [x, y, k, a, n, t] of batch) {
     const mod = modules[k] ?? (k === "hit" ? spark : crit);
     const off = mod.meta.actor ? 21 : 0;
@@ -42,19 +59,67 @@ export function events(batch) {
       ...(t ? { palette: ["#242044", colors[t], "#ffffff"] } : {}),
     });
     effect.update(mod.act?.hits?.[0]?.t ?? 0);
-    active.push({ effect, x, y, n: k === "hit" || k === "critical" ? n : 0 });
+    if (active.length === 48) release(active.shift());
+    let entry = pool.pop() ?? {};
+    entry.effect = effect;
+    entry.x = x;
+    entry.y = y;
+    entry.n = k === "hit" || k === "critical" ? n : 0;
+    active.push(entry);
   }
-  active = active.slice(-48);
 }
 export function effects(c, g, x, y, dt) {
-  if (!active.length && !g.bullets.length) return;
-  if (!f || f.w !== c.canvas.width || f.h !== c.canvas.height) {
-    f = createFrame(
-      (layer.width = c.canvas.width),
-      (layer.height = c.canvas.height),
-    );
-    img = new ImageData(f.w, f.h);
+  if (!active.length && !g.bullets.length) {
+    dirty = true;
+    elapsed = 0;
+    return;
   }
+  // PixelFX modules are authored at 30 fps. Reuse the world-space layer between samples.
+  elapsed += dt;
+  if (
+    !dirty &&
+    elapsed < 1 / 30 - 0.001 &&
+    layer &&
+    active.length >= 8 &&
+    !g.bullets.length
+  ) {
+    c.drawImage(layer, frameX, frameY);
+    numbers(c);
+    return;
+  }
+  dt = elapsed;
+  elapsed = 0;
+  dirty = false;
+  // Composite only the occupied area. Keep two scratch buffers to avoid resizing on each shot.
+  let left = Infinity,
+    right = -Infinity,
+    top = Infinity,
+    bottom = -Infinity;
+  function include(obj, radius) {
+    left = Math.min(left, obj.x - radius);
+    right = Math.max(right, obj.x + radius);
+    top = Math.min(top, obj.y - radius);
+    bottom = Math.max(bottom, obj.y + radius);
+  }
+  for (const e of active) include(e, 120);
+  for (const b of g.bullets) include(b, 20);
+  const compact = right - left <= 256 && bottom - top <= 256;
+  const width = compact ? 256 : c.canvas.width,
+    height = compact ? 256 : c.canvas.height;
+  if (compact) {
+    x = Math.round((left + right) / 2) - 128;
+    y = Math.round((top + bottom) / 2) - 128;
+  }
+  const buffer = compact ? small : large;
+  if (!buffer.f || buffer.f.w !== width || buffer.f.h !== height) {
+    layer = buffer.layer;
+    f = createFrame((layer.width = width), (layer.height = height));
+    buffer.f = f;
+    buffer.img = new ImageData(f.w, f.h);
+  }
+  f = buffer.f;
+  img = buffer.img;
+  layer = buffer.layer;
   clearFrame(f);
   f.ox = x;
   f.oy = y;
@@ -75,11 +140,23 @@ export function effects(c, g, x, y, dt) {
   }
   composite(f, img.data);
   layer.getContext("2d").putImageData(img, 0, 0);
+  frameX = x;
+  frameY = y;
   c.drawImage(layer, x, y);
+  numbers(c);
+  prune();
+}
+function numbers(c) {
   for (const e of active)
     if (e.n && e.effect.t < 0.45) {
       c.fillStyle = "#ffdc87";
       c.fillText(e.n, e.x, e.y - 15 - e.effect.t * 38);
     }
-  active = active.filter((e) => !e.effect.done());
+}
+function prune() {
+  let count = 0;
+  for (const e of active)
+    if (e.effect.done()) release(e);
+    else active[count++] = e;
+  active.length = count;
 }

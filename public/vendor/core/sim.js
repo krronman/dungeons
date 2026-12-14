@@ -28,6 +28,8 @@ const SOFT = new Set([P.VAPOUR, P.DUST, P.SMOKE]);
  * spawn(kind, x, y, vx, vy, life, color, size); update(dt); draw(p, layer): "back" draws the soft kinds
  * (vapour, dust, smoke), "front" the rest, nothing for both.
  */
+// Local bounded pool for expired PixelFX particles.
+const recycledParticles=[]
 export class Particles {
   constructor(opts = {}) {
     this.R = opts.rng ?? new Rng(opts.seed ?? 1);
@@ -40,7 +42,9 @@ export class Particles {
   }
   /** delay: seconds before it appears; flag: PF bits. col 0 lets FIRE and SMOKE use their own ramps. */
   spawn(k, x, y, vx, vy, life, col = WHITE, size = 1, delay = 0, flag = 0) {
-    this.list.push({ k, x, y, vx, vy, life, max: life, col: col ? hex(col) : 0, size, seed: this.R.next() * 100, delay, flag });
+    const p=recycledParticles.pop()??{};
+p.k=k;p.x=x;p.y=y;p.vx=vx;p.vy=vy;p.life=p.max=life;p.col=col?hex(col):0;p.size=size;p.seed=this.R.next()*100;p.delay=delay;p.flag=flag;
+this.list.push(p);
   }
   get count() {
     return this.list.length;
@@ -60,6 +64,7 @@ export class Particles {
           this.spawn(P.SMOKE, p.x, p.y, p.vx * 0.6, p.vy * 0.6 - 6, big ? R.range(1.3, 2.3) : R.range(0.8, 1.4), 0, p.size * (big ? 0.85 : 0.7), 0, big ? PF.BIG : 0);
         }
         this.list.splice(i, 1);
+        if(recycledParticles.length<512)recycledParticles.push(p);
         continue;
       }
       switch (p.k) {

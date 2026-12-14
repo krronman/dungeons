@@ -14,6 +14,7 @@ export function generate(f) {
         ? "fight"
         : specials[Math.floor(Math.random() * specials.length)],
     );
+  types.push("exit");
   let rooms = [],
     paths = [];
   for (let type of types) {
@@ -51,7 +52,13 @@ export function generate(f) {
         return { ...item, cost: type === "shop" ? 8 + item.t * 4 : 0 };
       },
     );
-    rooms.push({ x, y, type, state: "new", offers });
+    rooms.push({
+      x,
+      y,
+      type,
+      state: type === "exit" ? "locked" : "new",
+      offers,
+    });
   }
   return { rooms, paths };
 }
@@ -59,10 +66,12 @@ export function walk(m, p, pad = 5) {
   const active = m.rooms.find((r) => r.state === "active");
   if (active) return inside(p, active, pad);
   return (
-    m.rooms.some((r) => inside(p, r, pad)) ||
+    m.rooms.some((r) => r.state !== "locked" && inside(p, r, pad)) ||
     m.paths.some(
       (r) =>
-        Math.abs(p.x - r.x) <= r.w - pad && Math.abs(p.y - r.y) <= r.h - pad,
+        m.rooms[r.b].state !== "locked" &&
+        Math.abs(p.x - r.x) <= r.w - pad &&
+        Math.abs(p.y - r.y) <= r.h - pad,
     )
   );
 }
