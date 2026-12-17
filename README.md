@@ -12,12 +12,12 @@ npm test
 npm start
 ```
 
-Open http://localhost:3000 in three browser windows, enter different aliases and join. Separate browser profiles keep guest saves distinct. The countdown starts at three players. Check that each window shows a different role. A fourth window joining during play enters another lobby. To test two simultaneous rounds, set `ROOM_SIZE=3` and open six clients. Check http://localhost:3000/health for a JSON response.
+Open http://localhost:3000 in three browser windows, enter different aliases and join. Separate browser profiles keep guest saves distinct. The countdown starts at two players (Sheriff and Murderer). Additional players are Innocents. Names are normalized and reserved case-insensitively across active connections. Check that each window shows a different role. A fourth window joining during play enters another lobby. To test two simultaneous rounds, set `ROOM_SIZE=3` and open six clients. Check http://localhost:3000/health for a JSON response.
 
 Move with WASD or arrows, aim with the mouse and left-click to attack. Walk onto coins or a dropped pistol to collect them. Use **Bag** for your inventory and the gear for name labels and particles. Spectators can cycle between survivors.
 
-- **Murderer** — left-click to swing within 66 world units in a forward arc. Right-click to throw a spinning knife up to 480 units. Both actions share a 0.9-second cooldown. Win by eliminating everyone else or surviving until time expires.
-- **Sheriff** — start with six shots and a 1.25-second cooldown. Shooting an Innocent eliminates both players. Eliminated gun carriers drop the pistol with its remaining ammunition.
+- **Murderer** — left-click to swing within 66 world units in a forward arc. Right-click to throw a spinning knife up to 480 units. Swing cooldown is 0.9 seconds. Throwing locks aim and prevents swinging for 0.5 seconds before release, then starts an independent 1-second throw cooldown. Win by eliminating everyone else or surviving until time expires.
+- **Sheriff** — unlimited ammunition with a 2-second reload. Shooting an Innocent eliminates both players. Eliminated gun carriers drop the pistol with its remaining reload time.
 - **Innocent** — survive and help stop the Murderer. Pick up the pistol to shoot. The town wins when the Murderer is eliminated or disconnects.
 
 A disconnect during play counts as elimination. Reconnecting enters matchmaking again. The seven-second results screen leads to another lobby countdown if enough players remain.
@@ -32,7 +32,7 @@ A disconnect during play counts as elimination. Reconnecting enters matchmaking 
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | PORT | 3000 | HTTP and WebSocket port |
-| ROOM_SIZE | 8 | Maximum 3–12 players in each room |
+| ROOM_SIZE | 8 | Maximum 2–12 players in each room |
 | TICK_RATE | 30 | 15–60 server updates per second |
 | ROUND_SECONDS | 120 | 10–600 seconds |
 | COUNTDOWN_SECONDS | 10 | 2–60 seconds |

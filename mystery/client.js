@@ -29,7 +29,7 @@ $("close").onclick = () => $("panel").close();
 $("rules").onclick = () =>
   panel(
     "How to play",
-    "Three players start a countdown. Move with WASD or arrows and aim with the mouse. Click to attack. Right-click as Murderer to throw a knife.\n\nInnocent · Stay alive and help stop the Murderer. Walk over a dropped gun to take it.\n\nSheriff · Six shots. Shooting an Innocent eliminates you both.\n\nMurderer · Get close and strike. Win by eliminating the town or surviving until time runs out.\n\nWalk over gold to collect it. Walls block attacks.",
+    "Two players start a countdown. Move with WASD or arrows and aim with the mouse. Click to attack. Right-click as Murderer to prepare for 0.5 seconds and throw. Throw cooldown is 1 second.\n\nInnocent · Stay alive and help stop the Murderer. Walk over a dropped gun to take it.\n\nSheriff · Unlimited shots. Reload takes 2 seconds. Shooting an Innocent eliminates you both.\n\nMurderer · Get close and strike. Win by eliminating the town or surviving until time runs out.\n\nWalk over gold to collect it. Walls block attacks.",
   );
 $("settings").onclick = () =>
   panel("Settings", "WASD / arrows to move · Click to attack", true);
@@ -52,7 +52,8 @@ for (const id of ["names", "effects"]) {
 }
 $("entry").onsubmit = (e) => {
   e.preventDefault();
-  localStorage.alias = $("name").value.trim() || "Guest";
+  $("error").textContent = "";
+  localStorage.alias = $("name").value.trim();
   $("home").hidden = true;
   $("hud").hidden = false;
   $("world").className = "live";
@@ -61,10 +62,11 @@ $("entry").onsubmit = (e) => {
 function connect() {
   $("banner").textContent = "Connecting…";
   ws = new WebSocket(location.origin.replace(/^http/, "ws") + "/play");
+  const alias = $("name").value;
   ws.onopen = () =>
     ws.send(
       JSON.stringify({
-        name: localStorage.alias,
+        name: alias,
         token: sessionStorage.ticket || localStorage.ticket,
       }),
     );
@@ -78,6 +80,18 @@ function connect() {
   };
   ws.onmessage = ({ data }) => {
     const m = JSON.parse(data);
+    if (m.error) {
+      ws.onclose = null;
+      s = null;
+      $("hud").hidden = true;
+      $("home").hidden = false;
+      $("world").className = "";
+      night();
+      $("error").textContent = m.error;
+      $("name").focus();
+      return;
+    }
+    if (m.own) m.own.offset = performance.now() - m.own.now;
     if (m.token) {
       sessionStorage.ticket = m.token;
       localStorage.ticket ??= m.token;
@@ -107,6 +121,7 @@ function connect() {
     }
     for (const id in s.people) if (!s.ids.includes(id)) delete s.people[id];
     for (const e of events) {
+      if (e.kind === "throw") fx = fx.filter((q) => q.kind !== "prepare");
       if (e.kind === "land") {
         fx = fx.filter((q) => q.kind !== "throw" || q.id !== e.id);
         continue;
@@ -121,8 +136,19 @@ function connect() {
   };
 }
 function weapon() {
+  const now = performance.now() - s.own.offset;
+  for (const [end, label] of [
+    [s.own.reload, "Reloading"],
+    [s.own.prep, "Preparing"],
+    [s.own.throwReady, "Throw cooldown"],
+  ]) {
+    if (end > now)
+      return (
+        label + " · " + (Math.ceil((end - now) / 100) / 10).toFixed(1) + "s"
+      );
+  }
   return s.own.armed
-    ? "Revolver · " + s.own.ammo + "/6"
+    ? "Revolver · ∞"
     : s.own.role === "Murderer"
       ? "Knife · LMB swing / RMB throw"
       : "Unarmed";
@@ -141,7 +167,7 @@ function update() {
     " players";
   $("clock").textContent =
     s.phase === "Lobby"
-      ? "Waiting for " + (3 - s.ids.length) + " more"
+      ? "Waiting for " + (2 - s.ids.length) + " more"
       : s.phase +
         " · " +
         Math.floor(s.time / 60) +
@@ -244,7 +270,15 @@ function render(t) {
   const focus = me.alive ? me : live[watch % live.length] || me;
   if (!me.alive && !s.result)
     $("role").textContent = "Spectating · " + focus.name;
-  fx = fx.filter((e) => t - e.t < (e.kind === "throw" ? 750 : 440));
+  if (me.alive && s.phase === "Playing") {
+    const status = me.name + " · " + s.own.role + "\n" + weapon();
+    if ($("role").textContent !== status) $("role").textContent = status;
+  }
+  fx = fx.filter((e) =>
+    e.kind === "prepare"
+      ? !s.result && t - e.t < 600
+      : t - e.t < (e.kind === "throw" ? 750 : 440),
+  );
   angle = draw(
     s,
     focus,

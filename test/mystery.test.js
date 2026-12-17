@@ -32,7 +32,7 @@ test("each spawn has clear space and a route to every other spawn", () => {
 });
 test("minimum population, cancellation, random distinct roles and rotation", () => {
   const r = new Room();
-  for (let i = 0; i < 2; i++) r.join({});
+  r.join({});
   r.tick(0, 0);
   assert.equal(r.phase, "Lobby");
   const p = {};
@@ -42,6 +42,7 @@ test("minimum population, cancellation, random distinct roles and rotation", () 
   r.leave(p, 2);
   assert.equal(r.phase, "Lobby");
   r.join(p);
+  r.join({});
   r.tick(3, 0);
   r.tick(10003, 0);
   const before = r.players.map((p) => p.role);
@@ -65,28 +66,36 @@ test("plaza districts have accessible approaches and solid furniture", () => {
   ])
     assert.ok(free(lobby, x * 32, y * 32));
 });
-test("throw is restricted, swept, shares cooldown and stops after one hit", () => {
+test("throw is restricted, swept, locks melee during preparation and stops after one hit", () => {
   const { r, m, s, i } = fixture();
   Object.assign(s, { x: 650 });
   Object.assign(i, { x: 680 });
   r.attack(s, 2100, true);
   assert.equal(r.flight, null);
-  assert.equal(s.ammo, 6);
+  assert.equal(s.ready, 0);
   r.attack(m, 2100, true);
   r.attack(m, 2101);
   assert.deepEqual(
     r.events.map((e) => e.kind),
-    ["throw"],
+    ["prepare"],
   );
-  r.tick(2130, 0.03);
+  r.attack(m, 2599);
+  assert.equal(m.ready, 0);
+  assert.equal(r.flight, null);
+  m.angle = Math.PI;
+  r.tick(2600, 0);
+  assert.equal(r.flight.event.a, 0);
   assert.ok(s.alive);
-  r.tick(2200, 0.07);
+  r.tick(2700, 0.07);
   assert.ok(!s.alive && i.alive && r.gun && !r.flight);
   assert.deepEqual(
     r.events.map((e) => e.kind),
-    ["throw", "land", "out"],
+    ["prepare", "throw", "land", "out"],
   );
-  r.attack(m, 2900, true);
+  r.attack(m, 3599, true);
+  assert.equal(m.prepare, null);
+  r.attack(m, 3600, true);
+  assert.equal(m.prepare.at, 4100);
   assert.equal(r.flight, null);
 });
 test("throw stops at the wall and never carries into results", () => {
@@ -95,11 +104,13 @@ test("throw stops at the wall and never carries into results", () => {
   Object.assign(m, { x: 160, y: 64 });
   Object.assign(s, { x: 390, y: 64 });
   r.attack(m, 2100, true);
+  r.tick(2600, 0);
   assert.equal(r.flight.event.len, 160);
-  r.tick(2400, 0.01);
+  r.tick(2900, 0.01);
   assert.ok(s.alive && !r.flight);
-  r.attack(m, 3100, true);
-  r.leave(m, 3101);
+  r.attack(m, 3600, true);
+  r.tick(4100, 0);
+  r.leave(m, 4101);
   assert.ok(!r.flight && r.result.winner === "Town");
 });
 test("movement, blade and bullet stop at walls", () => {
@@ -111,7 +122,7 @@ test("movement, blade and bullet stop at walls", () => {
   assert.equal(m.x, 306);
   r.attack(s, 2100);
   r.attack(s, 2200);
-  assert.equal(s.ammo, 5);
+  assert.equal(s.ready, 4100);
   r.attack(m, 2200);
   assert.ok(s.alive && m.alive);
 });
@@ -147,10 +158,10 @@ test("disconnect drops weapon, final elimination wins, friendly fire costs both 
   assert.equal(r.result.winner, "Murderer");
   const f = fixture();
   f.r.attack(f.s, 2100);
-  assert.ok(!f.s.alive && !f.i.alive && f.r.gun.ammo === 5);
+  assert.ok(!f.s.alive && !f.i.alive && f.r.gun.ready === 4100);
   assert.equal(f.r.result.winner, "Murderer");
 });
-test("finite ammo, directional blade range and disconnect victory", () => {
+test("unlimited ammo, directional blade range and disconnect victory", () => {
   const { r, m, s, i } = fixture();
   m.angle = Math.PI;
   r.attack(m, 2100);
@@ -160,10 +171,20 @@ test("finite ammo, directional blade range and disconnect victory", () => {
   r.attack(m, 3200);
   assert.ok(s.alive);
   s.angle = -Math.PI / 2;
-  for (let t = 4000; t < 13000; t += 1300) r.attack(s, t);
-  s.angle = Math.PI;
-  r.attack(s, 15000);
-  assert.ok(m.alive && i.alive && s.ammo === 0);
-  r.leave(m, 16000);
+  for (let t = 4000; t < 24000; t += 2000) {
+    r.attack(s, t);
+    assert.equal(s.ready, t + 2000);
+    r.attack(s, t + 1999);
+    assert.equal(s.ready, t + 2000);
+  }
+  assert.equal(r.events.filter((e) => e.kind === "shot").length, 10);
+  r.leave(m, 25000);
   assert.equal(r.result.winner, "Town");
+});
+test("duel starts with two and ends on disconnect", () => {
+  const { r, m, s } = fixture(2);
+  assert.ok(m && s);
+  assert.equal(r.players.length, 2);
+  r.leave(s, 2200);
+  assert.equal(r.result.winner, "Murderer");
 });

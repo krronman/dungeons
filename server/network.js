@@ -5,7 +5,8 @@ function setting(key, def, min, max) {
   return Number.isInteger(n) && n >= min && n <= max ? n : def;
 }
 const hz = setting("TICK_RATE", 30, 15, 60),
-  cap = setting("ROOM_SIZE", 8, 3, 12);
+  cap = setting("ROOM_SIZE", 8, 2, 12);
+const names = new Set();
 const rooms = new Set(),
   accounts = new Map();
 let db;
@@ -27,6 +28,7 @@ function match(p) {
   return r;
 }
 export function connect(ws) {
+  let reserved;
   let p,
     r,
     joining = false,
@@ -38,6 +40,7 @@ export function connect(ws) {
   }, 10000);
   ws.on("close", () => {
     clearTimeout(timeout);
+    if (reserved) names.delete(reserved);
     if (!p) return;
     r.leave(p, performance.now());
     if (!r.players.length) rooms.delete(r);
@@ -62,6 +65,19 @@ export function connect(ws) {
     if (!p) {
       if (joining || typeof m.name !== "string") return;
       joining = true;
+      const reject = (error) => {
+        ws.send(JSON.stringify({ error }));
+        ws.close(1008);
+      };
+      const name = m.name.normalize("NFKC").trim().replace(/\s+/gu, " ");
+      if (!/^[\p{L}\p{N}_ -]{1,14}$/u.test(name))
+        return reject("Use 1–14 letters, numbers, spaces, _ or -.");
+      const folded = name.toUpperCase().toLowerCase().normalize("NFKC");
+      // Reserve before the first async profile lookup, across every room.
+      if (names.has(folded))
+        return reject("Username already in use. Choose another.");
+      reserved = folded;
+      names.add(folded);
       try {
         let key =
           typeof m.token === "string" && /^[a-f0-9-]{36}$/.test(m.token)
@@ -85,11 +101,7 @@ export function connect(ws) {
         p = {
           key,
           id: randomUUID().slice(0, 12),
-          name:
-            m.name
-              .trim()
-              .replace(/[^\p{L}\p{N}_ -]/gu, "")
-              .slice(0, 14) || "Guest",
+          name,
           ws,
           balance: account.balance,
           reward() {
@@ -167,7 +179,9 @@ function broadcast(r, now) {
     const own = {
       role: p.role,
       armed: p.armed,
-      ammo: p.ammo,
+      reload: p.armed ? p.ready : 0,
+      throwReady: p.throwReady,
+      prep: p.prepare?.at || 0,
       balance: p.balance,
       earned: p.earned,
     };
@@ -176,7 +190,7 @@ function broadcast(r, now) {
       p.cache[k] = value;
       return true;
     }
-    if (changed("own", JSON.stringify(own))) packet.own = own;
+    if (changed("own", JSON.stringify(own))) packet.own = { ...own, now };
     for (const k in shared) if (changed(k, encoded[k])) packet[k] = shared[k];
     const updates = actors.filter((a, i) => changed(a.id, rows[i]));
     if (updates.length) packet.actors = updates;

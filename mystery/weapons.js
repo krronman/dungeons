@@ -120,15 +120,32 @@ export function weapons(c, s, t, fx, particles) {
     if (!e.id) continue;
     const age = Math.max(0, t - e.t),
       i = Math.min(12, Math.floor(age * 0.03));
+    if (e.kind === "prepare") {
+      const p = s.people[e.id];
+      if (p?.alive) {
+        c.save();
+        const u = Math.min(1, age / 500);
+        place(c, p.x, p.y, e.a - 1.65 * Math.sin((u * Math.PI) / 2));
+        c.translate(14, 0);
+        grip(c, false);
+        c.restore();
+      }
+      continue;
+    }
     c.save();
     // The projectile and tracer use the launch point. During recovery keep
     // the hand attached to the moving actor, even at full running speed.
     const actor = s.people[e.id];
-    const follow = actor?.alive && e.kind !== "throw"
-      ? Math.max(0, Math.min(1, (age - 66) / 75))
-      : 0;
-    place(c, e.x + ((actor?.x ?? e.x) - e.x) * follow,
-      e.y + ((actor?.y ?? e.y) - e.y) * follow, e.a);
+    const follow =
+      actor?.alive && e.kind !== "throw"
+        ? Math.max(0, Math.min(1, (age - 66) / 75))
+        : 0;
+    place(
+      c,
+      e.x + ((actor?.x ?? e.x) - e.x) * follow,
+      e.y + ((actor?.y ?? e.y) - e.y) * follow,
+      e.a,
+    );
     if (e.kind === "throw") {
       const d = Math.min(e.len, 16 + (age * e.speed) / 1000);
       c.translate(Math.round(d), 0);

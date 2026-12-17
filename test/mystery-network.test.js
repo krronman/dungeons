@@ -61,6 +61,16 @@ test(
           ]);
       }
     }
+    const dup = new WebSocket(
+      "ws://127.0.0.1:" + http.address().port + "/play",
+    );
+    await once(dup, "open");
+    dup.send(JSON.stringify({ name: "  ＧUEST0 " }));
+    assert.match(
+      JSON.parse((await once(dup, "message"))[0]).error,
+      /already in use/,
+    );
+    dup.terminate();
     const a = sockets[0],
       id = a.state.id,
       x = a.actors[id].x;

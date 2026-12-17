@@ -31,7 +31,8 @@ function reset(p, pos, role = null) {
   Object.assign(p, pos, {
     role,
     armed: role === "Sheriff",
-    ammo: role === "Sheriff" ? 6 : 0,
+    prepare: null,
+    throwReady: 0,
     alive: true,
     angle: 1.57,
     dx: 0,
@@ -110,7 +111,7 @@ export class Room {
             : "Time expired",
       };
     } else if (this.map === lobby) {
-      if (this.players.length < 3) {
+      if (this.players.length < 2) {
         this.phase = "Lobby";
         this.end = 0;
       } else if (this.phase === "Lobby") {
@@ -122,17 +123,17 @@ export class Room {
   eliminate(p) {
     p.alive = false;
     if (p.armed) {
-      this.gun = { x: p.x, y: p.y, ammo: p.ammo };
+      this.gun = { x: p.x, y: p.y, ready: p.ready };
       p.armed = false;
-      p.ammo = 0;
     }
     this.events.push({ kind: "out", x: p.x, y: p.y, name: p.name });
   }
   // Only the launch and the end of a flight go over the wire.
   flight = null;
-  launch(p, now) {
-    const dx = Math.cos(p.angle),
-      dy = Math.sin(p.angle);
+  launch(p, now, angle) {
+    p.throwReady = now + 1000;
+    const dx = Math.cos(angle),
+      dy = Math.sin(angle);
     let len = trace(this.map, p, dx, dy, 480);
     for (const [v, start, edge] of [
       [dx, p.x, this.map.w],
@@ -145,7 +146,7 @@ export class Room {
       id: p.id,
       x: p.x,
       y: p.y,
-      a: p.angle,
+      a: angle,
       len,
       speed: 720,
     };
@@ -188,15 +189,38 @@ export class Room {
       }
     }
   }
+  release(p, now) {
+    if (
+      p.prepare &&
+      now >= p.prepare.at &&
+      p.alive &&
+      this.phase === "Playing"
+    ) {
+      const { at, angle } = p.prepare;
+      p.prepare = null;
+      this.launch(p, at, angle);
+      this.advance(now);
+    }
+  }
   attack(p, now, throwing = false) {
     this.check(now);
-    if (this.phase !== "Playing" || !p.alive || now < p.ready) return;
+    this.release(p, now);
+    if (this.phase !== "Playing" || !p.alive || p.prepare) return;
     const knife = p.role === "Murderer";
-    if (!knife && (!p.armed || !p.ammo)) return;
-    if (throwing && !knife) return;
-    p.ready = now + (knife ? 900 : 1250);
-    if (throwing) return this.launch(p, now);
-    if (!knife) p.ammo--;
+    if (throwing) {
+      if (!knife || now < p.throwReady) return;
+      p.prepare = { at: now + 500, angle: p.angle };
+      this.events.push({
+        kind: "prepare",
+        id: p.id,
+        a: p.angle,
+        x: p.x,
+        y: p.y,
+      });
+      return;
+    }
+    if (now < p.ready || (!knife && !p.armed)) return;
+    p.ready = now + (knife ? 900 : 2000);
     const dx = Math.cos(p.angle),
       dy = Math.sin(p.angle);
     let reach = trace(this.map, p, dx, dy, knife ? 66 : 720),
@@ -243,6 +267,8 @@ export class Room {
     this.check(now);
     for (const p of this.players) {
       if (!p.alive || this.phase === "Results") continue;
+      this.release(p, now);
+      if (this.phase === "Results") break;
       const speed = (175 * dt) / Math.max(1, Math.hypot(p.dx, p.dy));
       const x = p.x + p.dx * speed,
         y = p.y + p.dy * speed;
@@ -251,7 +277,7 @@ export class Room {
       if (this.phase !== "Playing") continue;
       if (this.gun && p.role === "Innocent" && distance(p, this.gun) < 26) {
         p.armed = true;
-        p.ammo = this.gun.ammo;
+        p.ready = this.gun.ready;
         this.gun = null;
       }
       const i = this.coins.findIndex((c) => distance(p, c) < 23);
