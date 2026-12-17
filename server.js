@@ -1,26 +1,31 @@
 import { createServer } from "node:http";
-import { readFile } from "node:fs/promises";
+import express from "express";
+import { fileURLToPath } from "node:url";
+import { connect, run } from "./server/network.js";
 import { randomInt } from "node:crypto";
 import { WebSocketServer } from "ws";
 import { command, step, floor } from "./game.js";
 import { valid, reset } from "./inventory.js";
-export const http = createServer(async (req, res) => {
-  const path = req.url === "/" ? "/index.html" : req.url.split("?")[0];
-  try {
-    if (!/^\/[\w/-]+\.(js|html|css)$/.test(path)) throw Error();
-    const file = await readFile(new URL("./public" + path, import.meta.url));
-    res.setHeader(
-      "Content-Type",
-      { js: "text/javascript", css: "text/css", html: "text/html" }[
-        path.split(".").pop()
-      ] + "; charset=utf-8",
-    );
-    res.end(file);
-  } catch {
-    res.writeHead(404);
-    res.end();
-  }
+const app = express();
+app.disable("x-powered-by");
+const root = (dir) => fileURLToPath(new URL(dir, import.meta.url));
+app.get("/health", (_, res) => res.json({ ok: true }));
+app.get(["/", "/index.html"], (_, res) =>
+  res.sendFile(root("./mystery/index.html")),
+);
+app.use("/mystery", express.static(root("./mystery")));
+app.use("/expedition", express.static(root("./public")));
+app.use(express.static(root("./public")));
+app.use((err, req, res, next) => {
+  if (res.headersSent) return next(err);
+  res.sendStatus(err.status || 500);
 });
+export const http = createServer(app);
+http.on("error", (err) => {
+  console.error(err.message);
+  process.exit(1);
+});
+run(http);
 const wss = new WebSocketServer({ server: http, maxPayload: 2048 });
 const games = new Map(),
   inputs = new Map(),
@@ -90,11 +95,18 @@ function sync(g) {
   g.fx = [];
 }
 wss.on("connection", (ws, req) => {
+  ws.on("error", () => ws.terminate());
   if (
     req.headers.origin &&
     URLSafe(req.headers.origin).host !== req.headers.host
   )
     return ws.close();
+  if (req.url === "/play") {
+    ws.frame = 0;
+    ws.alive = true;
+    ws.on("pong", () => (ws.alive = true));
+    return connect(ws);
+  }
   let g,
     p,
     budget = 90,
@@ -225,3 +237,15 @@ http.on("close", () => {
   wss.close();
 });
 http.listen(Number(process.env.PORT || 3000), "0.0.0.0");
+
+function shutdown() {
+  for (const ws of wss.clients) ws.close(1001, "Restart");
+  http.close(() => {
+    for (const signal of ["SIGINT", "SIGTERM"]) process.off(signal, shutdown);
+  });
+  setTimeout(() => {
+    for (const ws of wss.clients) ws.terminate();
+    http.closeAllConnections();
+  }, 2000).unref();
+}
+for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, shutdown);

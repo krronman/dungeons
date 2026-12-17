@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Nightward • A murder mystery</title>
+    <link rel="stylesheet" href="/mystery/style.css" />
+  </head>
+  <body>
+    <canvas id="world"></canvas>
+    <main id="home">
+      <div class="crest">✦ &nbsp; THE MIDNIGHT SOCIETY &nbsp; ✦</div>
+      <h1>NIGHT<span>WARD</span></h1>
+      <p class="tag">A multiplayer murder mystery</p>
+      <form id="entry">
+        <label for="name">YOUR ALIAS</label
+        ><input
+          id="name"
+          maxlength="14"
+          autocomplete="off"
+          required
+          placeholder="Enter a name"
+        /><button>Enter lobby &nbsp; →</button>
+        <small>3+ players &nbsp; · &nbsp; Automatic matchmaking</small>
+      </form>
+      <button class="plain" id="rules">How to play</button>
+      <a href="/expedition/">Play Expedition ↗</a>
+    </main>
+    <section id="hud" hidden>
+      <header>
+        <div id="room"></div>
+        <div id="clock"></div>
+        <div>
+          <b id="gold"></b> <button id="items">Bag</button>
+          <button id="settings" aria-label="Settings">⚙</button>
+        </div>
+      </header>
+      <div id="feed"></div>
+      <div id="banner"></div>
+      <footer>
+        <div id="role"></div>
+        <button id="watch" hidden>Next player →</button
+        ><small id="hint"
+          >WASD / arrows · Move &nbsp; Mouse · Aim &nbsp; Click · Attack</small
+        >
+      </footer>
+    </section>
+    <dialog id="panel">
+      <h2 id="heading"></h2>
+      <p id="detail"></p>
+      <div id="prefs">
+        <label><input type="checkbox" id="names" checked /> Show names</label
+        ><label
+          ><input type="checkbox" id="effects" checked /> Particle
+          effects</label
+        >
+      </div>
+      <button id="close">Done</button>
+    </dialog>
+    <script type="module" src="/mystery/client.js"></script>
+  </body>
+</html>

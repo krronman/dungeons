@@ -1,0 +1,200 @@
+import { randomInt, randomUUID } from "node:crypto";
+import { lobby, maps, free, trace, radius } from "./maps.js";
+const distance = (p, q) => Math.hypot(p.x - q.x, p.y - q.y);
+function shuffle(items) {
+  for (let i = items.length - 1; i > 0; i--) {
+    const j = randomInt(i + 1);
+    [items[i], items[j]] = [items[j], items[i]];
+  }
+  return items;
+}
+function assign(players) {
+  // Draw uniformly among pairs that minimize repeated assignments.
+  let best = Infinity,
+    choices = [];
+  for (const m of players)
+    for (const s of players) {
+      if (m === s) continue;
+      const roles = players.map((p) =>
+        p === m ? "Murderer" : p === s ? "Sheriff" : "Innocent",
+      );
+      const score = players.reduce((n, p, i) => n + (p.last === roles[i]), 0);
+      if (score < best) {
+        choices = [];
+        best = score;
+      }
+      if (score === best) choices.push(roles);
+    }
+  return choices[randomInt(choices.length)];
+}
+function reset(p, pos, role = null) {
+  Object.assign(p, pos, {
+    role,
+    armed: role === "Sheriff",
+    ammo: role === "Sheriff" ? 6 : 0,
+    alive: true,
+    angle: 1.57,
+    dx: 0,
+    dy: 0,
+    ready: 0,
+    earned: 0,
+  });
+  if (role) p.last = role;
+}
+export class Room {
+  id = randomUUID();
+  players = [];
+  phase = "Lobby";
+  map = lobby;
+  coins = [];
+  events = [];
+  gun = null;
+  end = 0;
+  round = 0;
+  result = null;
+  constructor(cap = 8, duration = 120, countdown = 10) {
+    Object.assign(this, { cap, duration, countdown });
+  }
+  join(p) {
+    if (this.players.length >= this.cap || this.map !== lobby) return false;
+    const spot = lobby.points.find((s) =>
+      this.players.every((q) => distance(q, s) > 32),
+    );
+    reset(p, spot);
+    this.players.push(p);
+    return true;
+  }
+  leave(p, now) {
+    if (!this.players.includes(p)) return;
+    if (this.phase === "Playing" && p.alive) this.eliminate(p);
+    this.players = this.players.filter((q) => q !== p);
+    this.check(now);
+  }
+  start(now) {
+    this.round++;
+    this.map = shuffle(maps.filter((m) => m !== this.previous))[0];
+    this.previous = this.map;
+    this.phase = "Playing";
+    this.end = now + 1000 * this.duration;
+    const roles = assign(this.players),
+      spots = shuffle([...this.map.points]);
+    this.players.forEach((p, i) => reset(p, spots[i], roles[i]));
+    const supply = [];
+    for (let y = 48; y < this.map.h; y += 64)
+      for (let x = 48; x < this.map.w; x += 64)
+        if (
+          free(this.map, x, y, 16) &&
+          this.players.every((p) => distance(p, { x, y }) > 48)
+        )
+          supply.push({ x, y });
+    this.coins = shuffle(supply).slice(0, 36);
+  }
+  check(now) {
+    if (this.phase === "Playing") {
+      const live = this.players.filter((p) => p.alive);
+      const caught = !live.some((p) => p.role === "Murderer");
+      const alone = !live.some((p) => p.role !== "Murderer");
+      if (!caught && !alone && now < this.end) return;
+      this.phase = "Results";
+      this.end = now + 7000;
+      this.result = {
+        winner: caught ? "Town" : "Murderer",
+        reason: caught
+          ? "Murderer stopped"
+          : alone
+            ? "No survivors"
+            : "Time expired",
+      };
+    } else if (this.map === lobby) {
+      if (this.players.length < 3) {
+        this.phase = "Lobby";
+        this.end = 0;
+      } else if (this.phase === "Lobby") {
+        this.phase = "Countdown";
+        this.end = now + this.countdown * 1000;
+      } else if (now >= this.end) this.start(now);
+    }
+  }
+  eliminate(p) {
+    p.alive = false;
+    if (p.armed) {
+      this.gun = { x: p.x, y: p.y, ammo: p.ammo };
+      p.armed = false;
+      p.ammo = 0;
+    }
+    this.events.push({ kind: "out", x: p.x, y: p.y, name: p.name });
+  }
+  attack(p, now) {
+    this.check(now);
+    if (this.phase !== "Playing" || !p.alive || now < p.ready) return;
+    const knife = p.role === "Murderer";
+    if (!knife && (!p.armed || !p.ammo)) return;
+    p.ready = now + (knife ? 900 : 1250);
+    if (!knife) p.ammo--;
+    const dx = Math.cos(p.angle),
+      dy = Math.sin(p.angle);
+    let reach = trace(this.map, p, dx, dy, knife ? 66 : 720),
+      target = null;
+    for (const q of this.players) {
+      if (q === p || !q.alive) continue;
+      const x = q.x - p.x,
+        y = q.y - p.y,
+        d = Math.hypot(x, y) || 1;
+      const along = x * dx + y * dy,
+        side = Math.abs(x * dy - y * dx);
+      if (knife ? along < d * 0.5 : along <= 0 || side > radius) continue;
+      const hit = knife ? d : along - Math.sqrt(radius ** 2 - side ** 2);
+      if (hit <= reach && trace(this.map, p, x / d, y / d, d) >= d) {
+        reach = hit;
+        target = q;
+      }
+    }
+    this.events.push({
+      kind: knife ? "slash" : "shot",
+      x: p.x,
+      y: p.y,
+      a: p.angle,
+      len: reach,
+    });
+    if (target) {
+      this.eliminate(target);
+      if (!knife && target.role !== "Murderer") this.eliminate(p);
+      this.check(now);
+    }
+  }
+  tick(now, dt) {
+    if (this.phase === "Results") {
+      if (now < this.end) return;
+      this.phase = "Lobby";
+      this.map = lobby;
+      this.result = null;
+      this.gun = null;
+      this.coins = [];
+      this.end = 0;
+      this.players.forEach((p, i) => reset(p, lobby.points[i]));
+    }
+    this.check(now);
+    for (const p of this.players) {
+      if (!p.alive || this.phase === "Results") continue;
+      const speed = (175 * dt) / Math.max(1, Math.hypot(p.dx, p.dy));
+      const x = p.x + p.dx * speed,
+        y = p.y + p.dy * speed;
+      if (free(this.map, x, p.y)) p.x = x;
+      if (free(this.map, p.x, y)) p.y = y;
+      if (this.phase !== "Playing") continue;
+      if (this.gun && p.role === "Innocent" && distance(p, this.gun) < 26) {
+        p.armed = true;
+        p.ammo = this.gun.ammo;
+        this.gun = null;
+      }
+      const i = this.coins.findIndex((c) => distance(p, c) < 23);
+      if (i >= 0) {
+        this.coins.splice(i, 1);
+        p.earned++;
+        p.balance++;
+        p.reward?.();
+        this.events.push({ kind: "coin", x: p.x, y: p.y });
+      }
+    }
+  }
+}
