@@ -16,7 +16,7 @@ Open http://localhost:3000 in three browser windows, enter different aliases and
 
 Move with WASD or arrows, aim with the mouse and left-click to attack. Walk onto coins or a dropped pistol to collect them. Use **Bag** for your inventory and the gear for name labels and particles. Spectators can cycle between survivors.
 
-- **Murderer** — strike within 66 world units in a forward arc, with a 0.9-second cooldown. Win by eliminating everyone else or surviving until time expires.
+- **Murderer** — left-click to swing within 66 world units in a forward arc. Right-click to throw a spinning knife up to 480 units. Both actions share a 0.9-second cooldown. Win by eliminating everyone else or surviving until time expires.
 - **Sheriff** — start with six shots and a 1.25-second cooldown. Shooting an Innocent eliminates both players. Eliminated gun carriers drop the pistol with its remaining ammunition.
 - **Innocent** — survive and help stop the Murderer. Pick up the pistol to shoot. The town wins when the Murderer is eliminated or disconnects.
 
@@ -46,7 +46,9 @@ Rooms are process-local and restart with the service. Redis stores balances only
 
 - `server.js` serves Express routes, WebSocket connections, heartbeat, shutdown and the original expedition server.
 - `server/network.js` manages Nightward's `/play` sockets, room matching, input validation, guest profiles and per-client deltas with full updates every four seconds.
-- `server/game.js` controls movement, roles, attacks, rewards and round transitions. `server/maps.js` defines Lantern Hall, Ashwick Archives, Glasshouse and collision geometry.
+- `server/game.js` controls movement, roles, attacks, rewards and round transitions. `server/maps.js` defines Civic Plaza, Ashwick Archives, Glasshouse and collision geometry.
+- `mystery/plaza.js` draws the lobby. Matchmaking stays automatic throughout the plaza. The shop, trading and practice districts are landmarks. Use Bag to inspect inventory.
+- `mystery/weapons.js` builds transparent weapon sprites and caches PixelFX animations from `public/vendor`. Your weapon is visible to you while idle. Other players see it during validated actions.
 - `mystery/` contains the HTML, CSS, browser client and Canvas pixel artwork.
 - `test/mystery*.test.js` checks game rules, spawn connectivity, private state and simultaneous rooms. `npm test` includes the original expedition tests.
 - `public/` and the other root gameplay modules support Expedition.

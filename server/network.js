@@ -124,7 +124,8 @@ export function connect(ws) {
     p.dy = m.dy;
     p.angle = m.angle;
     p.inputTime = now;
-    if (m.fire === true && r.phase === "Playing") r.attack(p, now);
+    if (m.fire === true && r.phase === "Playing")
+      r.attack(p, now, m.throwing === true);
   });
 }
 const round = (n) => Math.round(n * 10) / 10;

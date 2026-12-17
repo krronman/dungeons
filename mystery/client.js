@@ -29,7 +29,7 @@ $("close").onclick = () => $("panel").close();
 $("rules").onclick = () =>
   panel(
     "How to play",
-    "Three players start a countdown. Move with WASD or arrows and aim with the mouse. Click to attack.\n\nInnocent · Stay alive and help stop the Murderer. Walk over a dropped gun to take it.\n\nSheriff · Six shots. Shooting an Innocent eliminates you both.\n\nMurderer · Get close and strike. Win by eliminating the town or surviving until time runs out.\n\nWalk over gold to collect it. Walls block attacks.",
+    "Three players start a countdown. Move with WASD or arrows and aim with the mouse. Click to attack. Right-click as Murderer to throw a knife.\n\nInnocent · Stay alive and help stop the Murderer. Walk over a dropped gun to take it.\n\nSheriff · Six shots. Shooting an Innocent eliminates you both.\n\nMurderer · Get close and strike. Win by eliminating the town or surviving until time runs out.\n\nWalk over gold to collect it. Walls block attacks.",
   );
 $("settings").onclick = () =>
   panel("Settings", "WASD / arrows to move · Click to attack", true);
@@ -107,6 +107,10 @@ function connect() {
     }
     for (const id in s.people) if (!s.ids.includes(id)) delete s.people[id];
     for (const e of events) {
+      if (e.kind === "land") {
+        fx = fx.filter((q) => q.kind !== "throw" || q.id !== e.id);
+        continue;
+      }
       fx.push({ ...e, t: performance.now() });
       if (e.kind === "out") {
         $("feed").textContent = e.name + " was eliminated";
@@ -118,9 +122,9 @@ function connect() {
 }
 function weapon() {
   return s.own.armed
-    ? "Pistol · " + s.own.ammo + "/6"
+    ? "Revolver · " + s.own.ammo + "/6"
     : s.own.role === "Murderer"
-      ? "Knife · Close range"
+      ? "Knife · LMB swing / RMB throw"
       : "Unarmed";
 }
 function update() {
@@ -165,13 +169,13 @@ function update() {
       s.own.role +
       "\n" +
       {
-        Murderer: "Strike at close range",
+        Murderer: "Left click · Swing / Right click · Throw",
         Sheriff: "Identify the Murderer",
         Innocent: "Stay alive. Find the gun.",
       }[s.own.role];
   }
 }
-function input(fire = false) {
+function input(fire = false, throwing = false) {
   if (!s?.map || !s.people[s.id].alive || s.result || ws.readyState !== 1)
     return;
   const down = (a, b) => Number(keys.has(a) || keys.has(b));
@@ -185,7 +189,17 @@ function input(fire = false) {
       (value === lastInput && ((!dx && !dy) || now - sent < 450)))
   )
     return;
-  ws.send(JSON.stringify({ seq: ++seq, round: s.round, dx, dy, angle, fire }));
+  ws.send(
+    JSON.stringify({
+      seq: ++seq,
+      round: s.round,
+      dx,
+      dy,
+      angle,
+      fire,
+      throwing,
+    }),
+  );
   lastInput = value;
   sent = now;
 }
@@ -198,11 +212,16 @@ window.onpointermove = (e) => {
   mouse.x = e.clientX / innerWidth;
   mouse.y = e.clientY / innerHeight;
 };
+$("world").oncontextmenu = (e) => e.preventDefault();
 $("world").onpointerdown = (e) => {
-  if (e.button === 0 && s?.phase === "Playing" && s.people[s.id].alive) {
+  if (
+    (e.button === 0 || e.button === 2) &&
+    s?.phase === "Playing" &&
+    s.people[s.id].alive
+  ) {
     window.onpointermove(e);
     render(performance.now());
-    input(true);
+    input(true, e.button === 2);
   }
 };
 function render(t) {
@@ -225,7 +244,7 @@ function render(t) {
   const focus = me.alive ? me : live[watch % live.length] || me;
   if (!me.alive && !s.result)
     $("role").textContent = "Spectating · " + focus.name;
-  fx = fx.filter((e) => t - e.t < 440);
+  fx = fx.filter((e) => t - e.t < (e.kind === "throw" ? 750 : 440));
   angle = draw(
     s,
     focus,

@@ -1,3 +1,5 @@
+import { plaza } from "./plaza.js";
+import { weapons } from "./weapons.js";
 const canvas = document.querySelector("canvas"),
   c = canvas.getContext("2d");
 function box(x, y, w, h, color) {
@@ -216,7 +218,9 @@ function block([x, y, w, h, k], green) {
 export function draw(s, focus, t, dt, fx, show, particles, mouse) {
   const scale = Math.max(
     0.65,
-    Math.min(1.65, innerWidth / 800, innerHeight / 520),
+    s.map.plaza
+      ? Math.min(1.5, innerWidth / 1080, innerHeight / 740)
+      : Math.min(1.65, innerWidth / 800, innerHeight / 520),
   );
   const w = Math.round(innerWidth / scale),
     h = Math.round(innerHeight / scale);
@@ -234,30 +238,37 @@ export function draw(s, focus, t, dt, fx, show, particles, mouse) {
   for (const k of ["x", "y"])
     cam[k] += (focus[k] - cam[k]) * (1 - Math.exp(-dt / 85));
   const left = Math.round(cam.x - w / 2),
-    top = Math.round(cam.y - h / 2);
+    top = Math.round(
+      cam.y -
+        h / 2 -
+        (m.plaza ? Math.max(-64, Math.min(64, (cam.y - m.h / 2) * 0.5)) : 0),
+    );
   c.save();
   c.translate(-left, -top);
   box(-7, -7, m.w + 14, m.h + 14, "#75608a");
-  for (let y = 0; y < m.h; y += 32)
-    for (let x = 0; x < m.w; x += 32) {
-      box(x, y, 32, 32, green ? "#203943" : "#26253e");
-      box(x, y, 31, 31, green ? "#264450" : "#302f4c");
-      if ((x * 13 + y * 7) % 224 === 0) box(x + 7, y + 9, 7, 2, "#ffffff0d");
-    }
-  const cx = m.w / 2,
-    cy = m.h / 2;
-  for (const [o, col] of [
-    [0, "#663752"],
-    [5, "#d89261"],
-    [7, "#773c55"],
-  ])
-    box(cx - 128 + o, cy - 80 + o, 256 - 2 * o, 160 - 2 * o, col);
-  for (let i = -3; i <= 3; i++)
-    for (let j = -2; j <= 2; j++) {
-      box(cx + i * 32 - 2, cy + j * 28 - 5, 4, 10, "#c47563");
-      box(cx + i * 32 - 5, cy + j * 28 - 2, 10, 4, "#c47563");
-    }
-  for (const b of m.walls) block(b, green);
+  if (m.plaza) plaza(c, m, t);
+  else {
+    for (let y = 0; y < m.h; y += 32)
+      for (let x = 0; x < m.w; x += 32) {
+        box(x, y, 32, 32, green ? "#203943" : "#26253e");
+        box(x, y, 31, 31, green ? "#264450" : "#302f4c");
+        if ((x * 13 + y * 7) % 224 === 0) box(x + 7, y + 9, 7, 2, "#ffffff0d");
+      }
+    const cx = m.w / 2,
+      cy = m.h / 2;
+    for (const [o, col] of [
+      [0, "#663752"],
+      [5, "#d89261"],
+      [7, "#773c55"],
+    ])
+      box(cx - 128 + o, cy - 80 + o, 256 - 2 * o, 160 - 2 * o, col);
+    for (let i = -3; i <= 3; i++)
+      for (let j = -2; j <= 2; j++) {
+        box(cx + i * 32 - 2, cy + j * 28 - 5, 4, 10, "#c47563");
+        box(cx + i * 32 - 5, cy + j * 28 - 2, 10, 4, "#c47563");
+      }
+    for (const b of m.walls) block(b, green);
+  }
   for (const { x, y } of s.coins) {
     const yy = y + Math.sin(t / 260 + x) * 2;
     disc(x, yy, 8, "#9b5722");
@@ -268,27 +279,17 @@ export function draw(s, focus, t, dt, fx, show, particles, mouse) {
   if (s.gun) {
     const { x, y } = s.gun;
     disc(x, y, 20, "#44cfff77");
-    box(x - 10, y - 6, 22, 7, "white");
-    box(x - 9, y, 6, 10, "#85daff");
   }
   s.ids.forEach((id, i) => actor(s.people[id], i, t, id === s.id, show));
+  weapons(c, s, t, fx, particles);
   for (const e of fx) {
+    if (e.id) continue;
     const a = (t - e.t) / 440;
     if (a >= 1) continue;
     c.save();
     c.translate(e.x, e.y);
     c.globalAlpha = 1 - a;
-    if (e.kind === "shot" || e.kind === "slash") {
-      c.rotate(e.a);
-      c.strokeStyle = "#fff1ad";
-      c.lineWidth = 4;
-      c.beginPath();
-      if (e.kind === "shot") {
-        c.moveTo(0, 0);
-        c.lineTo(e.len, 0);
-      } else c.arc(0, 0, 50, -1, 1);
-      c.stroke();
-    } else if (particles)
+    if (particles)
       for (let i = 0; i < 10; i++)
         box(
           Math.cos(i * 5) * a * 38,

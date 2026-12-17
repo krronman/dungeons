@@ -96,6 +96,10 @@ export class Room {
       const alone = !live.some((p) => p.role !== "Murderer");
       if (!caught && !alone && now < this.end) return;
       this.phase = "Results";
+      if (this.flight) {
+        this.events.push({ kind: "land", id: this.flight.event.id });
+        this.flight = null;
+      }
       this.end = now + 7000;
       this.result = {
         winner: caught ? "Town" : "Murderer",
@@ -124,12 +128,74 @@ export class Room {
     }
     this.events.push({ kind: "out", x: p.x, y: p.y, name: p.name });
   }
-  attack(p, now) {
+  // Only the launch and the end of a flight go over the wire.
+  flight = null;
+  launch(p, now) {
+    const dx = Math.cos(p.angle),
+      dy = Math.sin(p.angle);
+    let len = trace(this.map, p, dx, dy, 480);
+    for (const [v, start, edge] of [
+      [dx, p.x, this.map.w],
+      [dy, p.y, this.map.h],
+    ]) {
+      if (v !== 0) len = Math.min(len, ((v > 0 ? edge : 0) - start) / v);
+    }
+    const event = {
+      kind: "throw",
+      id: p.id,
+      x: p.x,
+      y: p.y,
+      a: p.angle,
+      len,
+      speed: 720,
+    };
+    this.flight = { event, owner: p, dx, dy, now, travel: 0 };
+    this.events.push(event);
+  }
+  advance(now) {
+    const f = this.flight;
+    if (!f) return;
+    const { event: e, dx, dy } = f;
+    let end = Math.min(e.len, 16 + ((now - f.now) * e.speed) / 1000),
+      victim = null;
+    // Sweep the full segment since the last simulation tick to avoid tunneling.
+    for (const q of this.players) {
+      if (!q.alive || q === f.owner) continue;
+      const x = q.x - e.x,
+        y = q.y - e.y,
+        dot = x * dx + y * dy,
+        side = x * dy - y * dx;
+      if (side * side > radius * radius) continue;
+      const half = Math.sqrt(radius * radius - side * side);
+      if (dot + half < f.travel || dot - half > end) continue;
+      const d = Math.hypot(x, y);
+      if (d && trace(this.map, e, x / d, y / d, d) < d) continue;
+      end = Math.max(f.travel, dot - half);
+      victim = q;
+    }
+    f.travel = end;
+    if (victim || end >= e.len) {
+      this.flight = null;
+      this.events.push({
+        kind: "land",
+        id: e.id,
+        x: e.x + end * dx,
+        y: e.y + end * dy,
+      });
+      if (victim) {
+        this.eliminate(victim);
+        this.check(now);
+      }
+    }
+  }
+  attack(p, now, throwing = false) {
     this.check(now);
     if (this.phase !== "Playing" || !p.alive || now < p.ready) return;
     const knife = p.role === "Murderer";
     if (!knife && (!p.armed || !p.ammo)) return;
+    if (throwing && !knife) return;
     p.ready = now + (knife ? 900 : 1250);
+    if (throwing) return this.launch(p, now);
     if (!knife) p.ammo--;
     const dx = Math.cos(p.angle),
       dy = Math.sin(p.angle);
@@ -151,6 +217,7 @@ export class Room {
     }
     this.events.push({
       kind: knife ? "slash" : "shot",
+      id: p.id,
       x: p.x,
       y: p.y,
       a: p.angle,
@@ -196,5 +263,6 @@ export class Room {
         this.events.push({ kind: "coin", x: p.x, y: p.y });
       }
     }
+    if (this.phase === "Playing") this.advance(now);
   }
 }

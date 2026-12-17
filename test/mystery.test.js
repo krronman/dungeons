@@ -52,6 +52,56 @@ test("minimum population, cancellation, random distinct roles and rotation", () 
   r.tick(r.end, 0);
   r.players.forEach((p, i) => assert.notEqual(p.role, before[i]));
 });
+test("plaza districts have accessible approaches and solid furniture", () => {
+  assert.equal(lobby.name, "Civic Plaza");
+  assert.equal(lobby.points.length, 12);
+  for (const [x, y, w, h] of lobby.walls)
+    assert.ok(!free(lobby, x + w / 2, y + h / 2));
+  for (const [x, y] of [
+    [19, 7],
+    [29, 15],
+    [9, 15],
+    [19, 26],
+  ])
+    assert.ok(free(lobby, x * 32, y * 32));
+});
+test("throw is restricted, swept, shares cooldown and stops after one hit", () => {
+  const { r, m, s, i } = fixture();
+  Object.assign(s, { x: 650 });
+  Object.assign(i, { x: 680 });
+  r.attack(s, 2100, true);
+  assert.equal(r.flight, null);
+  assert.equal(s.ammo, 6);
+  r.attack(m, 2100, true);
+  r.attack(m, 2101);
+  assert.deepEqual(
+    r.events.map((e) => e.kind),
+    ["throw"],
+  );
+  r.tick(2130, 0.03);
+  assert.ok(s.alive);
+  r.tick(2200, 0.07);
+  assert.ok(!s.alive && i.alive && r.gun && !r.flight);
+  assert.deepEqual(
+    r.events.map((e) => e.kind),
+    ["throw", "land", "out"],
+  );
+  r.attack(m, 2900, true);
+  assert.equal(r.flight, null);
+});
+test("throw stops at the wall and never carries into results", () => {
+  const { r, m, s } = fixture();
+  r.map = maps[0];
+  Object.assign(m, { x: 160, y: 64 });
+  Object.assign(s, { x: 390, y: 64 });
+  r.attack(m, 2100, true);
+  assert.equal(r.flight.event.len, 160);
+  r.tick(2400, 0.01);
+  assert.ok(s.alive && !r.flight);
+  r.attack(m, 3100, true);
+  r.leave(m, 3101);
+  assert.ok(!r.flight && r.result.winner === "Town");
+});
 test("movement, blade and bullet stop at walls", () => {
   const { m, s, r } = fixture();
   r.map = maps[0];
