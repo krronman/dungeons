@@ -18,10 +18,21 @@ Open http://localhost:3000 in three windows and select **Play as Guest** in each
 
 - **Play as Guest** works without a database. Every guest connection gets a temporary name. Disconnecting discards gold, clothing and purchases. Guest data never goes to Redis.
 - **Register** with a unique username of 1–14 letters, numbers, spaces, underscores or hyphens. Names are normalized and compared without case. The Guest- prefix is reserved. Passwords require at least 10 characters and at most 72 UTF-8 bytes. Registration signs you in.
-- **Login** restores your gold, outfit and badge. Use **Continue playing** after a reload or **Settings → Log out** to end your session. Only one connection can play on an account at once. A secure, HTTP-only cookie refers to a server session lasting up to 12 hours. Sessions expire on server restart. Use HTTPS in production. Plain HTTP sign-in is limited to localhost and loopback.
-- **Character** shows the player preview and independent shirt and pants pickers. **Bag** offers a cosmetic gold name star for five coins. The star has no gameplay effect.
+- **Login** restores your gold, clothing, purchases and equipped items. Use **Continue playing** after a reload or **Settings → Log out** to end your session. Only one connection can play on an account at once. A secure, HTTP-only cookie refers to a server session lasting up to 12 hours. Sessions expire on server restart. Use HTTPS in production. Plain HTTP sign-in is limited to localhost and loopback.
+- **Character** shows the player preview and independent shirt and pants pickers. Previously purchased gold name stars are retained.
 
-Move with WASD or arrows, aim with the mouse and left-click to attack. Walk onto coins or a dropped pistol to collect them. Use **Bag** for your inventory and the gear for name labels and particles. Spectators can cycle between survivors.
+## Skills and equipment
+
+Open **Shop** between rounds to buy a skill once. Equip it in **Inventory** under its role. The other four tabs include free knife and gun finishes, a knife trail and an elimination effect. Your selections stay locked during play.
+
+| Skill | Price | Role | Use |
+| --- | ---: | --- | --- |
+| Ghost | 1,200 | Murderer | Press F or click the skill button. Vanish for 3 seconds and move 5% faster. The 40-second cooldown starts immediately. You can still attack and be hit. |
+| Magnet | 800 | Innocent | Automatically collect visible coins within 2 dis. Walls block attraction. |
+
+Each round lasts 180 seconds unless a team wins early. Up to 50 gold per player can be collected per round. There is no 50-gold limit on the account balance. Ashwick Archives and Glasshouse each have 96 coins distributed across 12 districts.
+
+Move with WASD or arrows, aim with the mouse and left-click to attack. Scroll up to zoom in or down to zoom out (0.7× to 1.85×). One dis equals the default player width of 21 world pixels at every zoom level. Walk onto coins or a dropped pistol to collect them. Use the gear for name labels and particles. Spectators can cycle between visible survivors.
 
 - **Murderer** — left-click to swing within 66 world units in a forward arc. Right-click to throw a spinning knife up to 480 units. Swing cooldown is 0.9 seconds. Throwing locks aim and prevents swinging for 0.5 seconds before release, then starts an independent 1-second throw cooldown. Win by eliminating everyone else or surviving until time expires.
 - **Sheriff** — unlimited ammunition with a 2-second reload. Shooting an Innocent eliminates both players. Eliminated gun carriers drop the pistol with its remaining reload time.
@@ -41,7 +52,6 @@ A disconnect during play counts as elimination. Reconnecting enters matchmaking 
 | PORT | 3000 | HTTP and WebSocket port |
 | ROOM_SIZE | 8 | Maximum 2–12 players in each room |
 | TICK_RATE | 30 | 15–60 server updates per second |
-| ROUND_SECONDS | 120 | 10–600 seconds |
 | COUNTDOWN_SECONDS | 10 | 2–60 seconds |
 | UPSTASH_REDIS_REST_URL | unset | Existing Upstash Redis HTTPS REST endpoint |
 | UPSTASH_REDIS_REST_TOKEN | unset | Server-only read/write REST token for that database |
@@ -59,7 +69,8 @@ Rooms and active sessions are process-local. Multiple instances would require sh
 - `server/accounts.js` manages authentication, Redis access and save retries. `server/network.js` handles room matching and private and public WebSocket updates. Movement deltas omit names and colors. Appearance changes are sent once, separately from movement.
 - `mystery/character.js` draws the reference-based player and derives eight-direction animation from interpolated distance. Animation frames never cross the network. The renderer caches only the current map background and reuses coin artwork.
 - `server/game.js` controls movement, roles, attacks, rewards and round transitions. `server/maps.js` defines Civic Plaza, Ashwick Archives, Glasshouse and collision geometry.
-- `mystery/plaza.js` draws the lobby. Matchmaking stays automatic throughout the plaza. The shop, trading and practice districts are landmarks. Use Bag to inspect inventory.
+- `mystery/plaza.js` draws the lobby. Matchmaking stays automatic throughout the plaza.
+- `mystery/catalog.js` defines prices, starting equipment and shared units. `mystery/inventory.js` draws both panels. `server/inventory.js` validates purchases and equipment. Old accounts without inventory data receive the starter items. Redis writes update inventory and gold in one versioned operation.
 - `mystery/weapons.js` builds transparent weapon sprites and caches PixelFX animations from `public/vendor`. Your weapon is visible to you while idle. Other players see it during validated actions.
 - `mystery/` contains the HTML, CSS, browser client and Canvas pixel artwork.
 - `test/mystery*.test.js` checks game rules, spawn connectivity, private state and simultaneous rooms. `npm test` includes the original expedition tests.

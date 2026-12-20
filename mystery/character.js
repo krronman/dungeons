@@ -1,3 +1,4 @@
+import { DIS } from "./catalog.js";
 export const defaultLook = "00b7efb4b4b4";
 export function dress(p, look = defaultLook) {
   p.shirt = "#" + look.slice(0, 6);
@@ -71,14 +72,14 @@ export function character(c, p, t) {
     ty = -8 - bob - breath;
   c.fillStyle = "#000";
   c.fillRect(tx + 3, ty, 15, 12);
-  c.fillRect(tx, ty + 6, 21, 12);
+  c.fillRect(tx, ty + 6, DIS, 12);
   c.fillStyle = p.shirt;
   c.fillRect(tx + 6, ty + 3, 9, 7);
   c.fillRect(tx + 3, ty + 9, 15, 6);
   const hx = -11 + (side ? x : 0);
   c.fillStyle = "#000";
   c.fillRect(hx + 3, head, 15, 21);
-  c.fillRect(hx, head + 3, 21, 15);
+  c.fillRect(hx, head + 3, DIS, 15);
   c.fillStyle = shade;
   c.fillRect(hx + 3, head + 3, 15, 15);
   c.fillStyle = skin;

@@ -26,7 +26,7 @@ export function store() {
       const [, key, ...fields] = args;
       result = fields.map((f) => records.get(key)?.[f] ?? null);
     } else if (args[0] === "EVAL") {
-      const [, , , key, revision, operation, balance, look] = args;
+      const [, , , key, revision, operation, balance, look, inventory] = args;
       const row = records.get(key);
       if (row.operation === operation) result = 1;
       else if (revision !== (row.version ?? "0")) result = 0;
@@ -34,6 +34,7 @@ export function store() {
         Object.assign(row, {
           balance,
           look,
+          inventory,
           operation,
           version: String(+revision + 1),
         });

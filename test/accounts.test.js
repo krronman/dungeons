@@ -137,6 +137,7 @@ test(
     assert.match(success.cookie, /SameSite=Strict/);
     const cookie = success.cookie.split(";")[0];
     const record = [...db.records.values()][0];
+    record.balance = "2000";
     assert.ok(!record.identity.includes(password));
     assert.match(JSON.parse(record.identity).hash, /^\$2b\$/);
     assert.equal((await auth("login", "ember", "wrong password")).status, 401);
@@ -150,13 +151,21 @@ test(
     };
     t.after(() => (Room.prototype.start = start));
     const user = await sockets(cookie);
+    const send = (ws, data) => ws.send(JSON.stringify(data));
+    send(user, { buy: "ghost", price: 0 });
+    send(user, { buy: "ghost" });
+    send(user, { buy: "magnet" });
+    send(user, { equip: "ghost" });
+    send(user, { equip: "magnet" });
+    send(user, { equip: "jade" });
+    await user.until((m) => m.bag?.equipped.knife === "jade");
+    assert.equal(user.state.own.balance, 0);
     assert.ok((await sockets(cookie)).state.error);
     const guest = await sockets(cookie, true);
     assert.match(
       guest.state.actors.find((a) => a.id === guest.state.id).name,
       /^Guest-/,
     );
-    const send = (ws, data) => ws.send(JSON.stringify(data));
     send(user, { look: "bad", balance: 900 });
     send(user, { look: "ffab0088ffcc" });
     send(guest, { look: "112233445566" });
@@ -168,28 +177,25 @@ test(
     await user.until((m) => m.own.balance === 6);
     await guest.until((m) => m.own.balance === 6);
     db.drop = true;
-    send(guest, { buy: "star" });
-    send(guest, { buy: "star" });
-    send(user, { buy: "star" });
-    send(user, { buy: "star" });
-    await user.until((m) => m.own.balance === 1);
-    await guest.until((m) => m.own.balance === 1);
+    send(guest, { buy: "ghost" });
     await user.until((m) => m.saving);
-    assert.equal(record.balance, "1");
-    assert.equal(record.look, "ffab0088ffcc1");
+    assert.equal(record.balance, "6");
+    assert.equal(record.look, "ffab0088ffcc");
     assert.ok(!JSON.stringify(guest.events).includes("hash"));
     assert.equal(db.records.size, 1);
     const rev = record.version;
     await close(guest);
     await close(user);
     const reconnect = await sockets(cookie);
-    assert.equal(reconnect.state.own.balance, 1);
+    assert.equal(reconnect.state.own.balance, 6);
+    assert.deepEqual(reconnect.state.bag, user.state.bag);
     assert.equal(record.version, rev);
     assert.equal(reconnect.state.styles[reconnect.state.id], record.look);
     await close(reconnect);
     const before = db.calls.length;
     const next = await sockets(cookie, true);
     assert.equal(next.state.own.balance, 0);
+    assert.ok(!next.state.bag.owned.includes("ghost"));
     assert.equal(next.state.styles, undefined);
     await close(next);
     assert.equal(db.calls.length, before);
@@ -197,7 +203,8 @@ test(
     assert.ok((await sockets(cookie)).state.error);
     const login = await auth("login", "emBer");
     const again = await sockets(login.cookie.split(";")[0]);
-    assert.equal(again.state.own.balance, 1);
+    assert.equal(again.state.own.balance, 6);
+    assert.deepEqual(again.state.bag, user.state.bag);
     assert.equal(again.state.styles[again.state.id], record.look);
     await close(again);
     db.invalid = true;

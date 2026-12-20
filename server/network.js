@@ -1,3 +1,5 @@
+import { starter, ROUND_SECONDS } from "../mystery/catalog.js";
+import { change } from "./inventory.js";
 import { joinAccount, defaultLook, validLook } from "./accounts.js";
 import { randomUUID } from "node:crypto";
 import { Room } from "./game.js";
@@ -13,7 +15,7 @@ function match(p) {
   for (const r of rooms) if (r.join(p)) return r;
   const r = new Room(
     cap,
-    setting("ROUND_SECONDS", 120, 10, 600),
+    ROUND_SECONDS,
     setting("COUNTDOWN_SECONDS", 10, 2, 60),
   );
   rooms.add(r);
@@ -87,11 +89,13 @@ export function connect(ws, req) {
         id: randomUUID().slice(0, 12),
         name,
         ws,
+        bag: account?.state.bag ?? starter(),
         balance,
         look,
         reward() {
           if (account) {
             account.state.balance = p.balance;
+            account.state.bag = p.bag;
             account.changed();
           }
         },
@@ -100,15 +104,22 @@ export function connect(ws, req) {
       ws.send(JSON.stringify({ id: p.id, room: r.id, cap }));
       return;
     }
-    if (m.buy === "star") {
-      if (p.balance >= 5 && p.look.length === 12) {
-        p.balance -= 5;
-        p.look += "1";
-        if (account) {
-          account.state.look = p.look;
-          p.reward();
-        }
-      }
+    if (
+      m.buy !== undefined ||
+      m.equip !== undefined ||
+      m.unequip !== undefined
+    ) {
+      const action =
+        m.buy !== undefined
+          ? "buy"
+          : m.equip !== undefined
+            ? "equip"
+            : "unequip";
+      const message =
+        r.phase === "Playing"
+          ? "Changes are available between rounds."
+          : change(p, action, m[action]);
+      ws.send(JSON.stringify({ receipt: message }));
       return;
     }
     if (m.look !== undefined) {
@@ -143,12 +154,13 @@ export function connect(ws, req) {
     p.dy = m.dy;
     p.angle = m.angle;
     p.inputTime = now;
+    if (m.ghost === true) r.ghost(p, now);
     if (m.fire === true && r.phase === "Playing")
       r.attack(p, now, m.throwing === true);
   });
 }
 const round = (n) => Math.round(n * 10) / 10;
-function broadcast(r, now) {
+export function broadcast(r, now) {
   // Compare primitive values once per actor. All sockets reuse the same rows.
   if (!r.ids) {
     r.ids = r.players.map((p) => p.id);
@@ -168,6 +180,12 @@ function broadcast(r, now) {
     )
       p.row = { id: p.id, x, y, angle, alive: p.alive };
   }
+  const hidden =
+    r.phase === "Playing" &&
+    r.players.find((p) => p.alive && p.ghostUntil > now);
+  const visibleEvents = hidden
+    ? r.events.filter((e) => e.id !== hidden.id)
+    : r.events;
   const shared = {
     phase: r.phase,
     round: r.round,
@@ -188,6 +206,15 @@ function broadcast(r, now) {
       p.cache = { rows: new Map(), styles: p.cache?.styles ?? new Map() };
     }
     const packet = full ? { map: r.map } : {};
+    if (p.sentBag !== p.bag) {
+      p.sentBag = p.bag;
+      packet.bag = p.bag;
+    }
+    if (p.sentGhost !== p.ghostReady) {
+      p.sentGhost = p.ghostReady;
+      if (p.ghostReady)
+        packet.ghost = { until: p.ghostUntil, ready: p.ghostReady, now };
+    }
     const cache = p.cache;
     const reload = p.armed ? p.ready : 0,
       prep = p.prepare?.at || 0;
@@ -227,11 +254,30 @@ function broadcast(r, now) {
     // Coins are only removed between map transitions.
     if (cache.count !== r.coins.length) {
       cache.count = r.coins.length;
-      packet.coins = r.coins;
+      if (full || !cache.coins) packet.coins = r.coins;
+      else {
+        const removed = [];
+        let cursor = 0;
+        for (let index = 0; index < cache.coins.length; index++) {
+          if (cache.coins[index] === r.coins[cursor]) cursor++;
+          else removed.push(index);
+        }
+        if (cursor === r.coins.length) packet.removed = removed;
+        else packet.coins = r.coins;
+      }
+      cache.coins = r.coins.slice();
     }
     for (const q of r.players) {
       let seen = cache.rows.get(q.id);
-      if (!seen) {
+      // A hidden actor has no coordinates, heading or attack data on peer sockets.
+      if (q === hidden && q !== p) {
+        if (!seen?.hidden) {
+          cache.rows.set(q.id, { hidden: true });
+          (packet.actors ??= []).push({ id: q.id, hidden: true });
+        }
+        continue;
+      }
+      if (!seen || seen.hidden) {
         seen = {};
         cache.rows.set(q.id, seen);
         (packet.actors ??= []).push({ ...q.row, name: q.name });
@@ -243,7 +289,11 @@ function broadcast(r, now) {
         cache.styles.set(q.id, q.look);
       }
     }
-    if (r.events.length) packet.events = r.events;
+    const events =
+      hidden === p
+        ? r.events.filter((e) => e.id !== p.id || e.kind !== "slash")
+        : visibleEvents;
+    if (events.length) packet.events = events;
     if (Object.keys(packet).length)
       ws.send(JSON.stringify({ ...packet, tick: ++p.ws.frame }));
   }

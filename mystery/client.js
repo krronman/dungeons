@@ -1,3 +1,5 @@
+import { inventory } from "./inventory.js";
+import { GOLD_LIMIT } from "./catalog.js";
 import { move, dress, character } from "./character.js";
 import { night, draw, aim } from "./art.js";
 const $ = (id) => document.getElementById(id);
@@ -33,8 +35,6 @@ function panel(title, text, prefs = false) {
   $("detail").textContent = text;
   $("exit").hidden = !prefs;
   $("exit").textContent = guest ? "Leave game" : "Log out";
-  $("badge").hidden = title !== "Inventory";
-  if (title === "Inventory") badgeState();
   $("prefs").hidden = !prefs;
   $("panel").showModal();
   keys.clear();
@@ -43,38 +43,23 @@ $("close").onclick = () => $("panel").close();
 $("rules").onclick = () =>
   panel(
     "How to play",
-    "Two players start a countdown. Move with WASD or arrows and aim with the mouse. Click to attack. Right-click as Murderer to prepare for 0.5 seconds and throw. Throw cooldown is 1 second.\n\nInnocent · Stay alive and help stop the Murderer. Walk over a dropped gun to take it.\n\nSheriff · Unlimited shots. Reload takes 2 seconds. Shooting an Innocent eliminates you both.\n\nMurderer · Get close and strike. Win by eliminating the town or surviving until time runs out.\n\nWalk over gold to collect it. Walls block attacks.",
+    "Wheel to zoom. Equip skills in Inventory before the round. Press F for Ghost. Magnet is automatic. Two players start a countdown. Move with WASD or arrows and aim with the mouse. Click to attack. Right-click as Murderer to prepare for 0.5 seconds and throw. Throw cooldown is 1 second.\n\nInnocent · Stay alive and help stop the Murderer. Walk over a dropped gun to take it.\n\nSheriff · Unlimited shots. Reload takes 2 seconds. Shooting an Innocent eliminates you both.\n\nMurderer · Get close and strike. Win by eliminating the town or surviving until time runs out.\n\nWalk over gold to collect it. Walls block attacks.",
   );
 $("settings").onclick = () =>
   panel("Settings", "WASD / arrows to move · Click to attack", true);
-$("items").onclick = () =>
-  s?.map &&
-  panel(
-    "Inventory",
-    s.people[s.id].name +
-      "\n\nGold held · " +
-      s.own.balance +
-      "\nThis round · " +
-      s.own.earned +
-      "\nEquipment · " +
-      weapon(),
-  );
+const refreshBag = inventory(
+  () => s,
+  (m) => {
+    if (ws?.readyState === 1) ws.send(JSON.stringify(m));
+  },
+  () => keys.clear(),
+);
 $("watch").onclick = () => watch++;
 for (const id of ["names", "effects"]) {
   $(id).checked = localStorage[id] !== "off";
   $(id).onchange = () => (localStorage[id] = $(id).checked ? "on" : "off");
 }
 
-function badgeState() {
-  const owned = s.people[s.id].badge;
-  $("badge").disabled = owned || s.own.balance < 5;
-  $("badge").textContent = owned
-    ? "★ Gold star owned"
-    : "Buy gold name star · 5 coins";
-}
-$("badge").onclick = () => {
-  if (ws?.readyState === 1) ws.send(JSON.stringify({ buy: "star" }));
-};
 const preview = $("preview").getContext("2d");
 function previewLook() {
   const me = s.people[s.id];
@@ -203,6 +188,7 @@ function reset() {
   pendingLook = null;
   cancelAnimationFrame(animation);
   animation = 0;
+  $("loadout").close();
   $("panel").close();
   $("closet").close();
   for (const id of ["feed", "room", "role", "clock", "save", "gold"])
@@ -250,6 +236,10 @@ function connect() {
   ws.onmessage = ({ data }) => {
     if (leaving) return;
     const m = JSON.parse(data);
+    if (m.receipt) {
+      refreshBag(m.receipt);
+      return;
+    }
     if (m.error) {
       ws.onclose = null;
       home(m.error);
@@ -265,7 +255,7 @@ function connect() {
     }
     if (m.own) m.own.offset = performance.now() - m.own.now;
     if (!s || m.tick <= s.tick) return;
-    const { actors = [], events = [], styles, ...delta } = m;
+    const { actors = [], events = [], styles, removed, ...delta } = m;
     const reset = m.map && m.map.name !== s.map?.name;
     if (reset) {
       fx = [];
@@ -273,6 +263,14 @@ function connect() {
       keys.clear();
       announcement = performance.now() + 2800;
     }
+    if (reset || (m.phase && m.phase !== s.phase)) s.ghost = null;
+    if (m.ghost) {
+      m.ghost.offset = performance.now() - m.ghost.now;
+      fx = fx.filter((e) => e.id !== s.id);
+    }
+    if (removed)
+      for (let j = removed.length - 1; j >= 0; j--)
+        s.coins.splice(removed[j], 1);
     Object.assign(s, delta);
     if (!animation) animation = requestAnimationFrame(frame);
     for (const a of actors) {
@@ -281,7 +279,13 @@ function connect() {
         p = s.people[a.id] = {};
         dress(p);
       }
-      if (reset || p.x === undefined) {
+      if (a.hidden) {
+        p.hidden = true;
+        fx = fx.filter((e) => e.id !== a.id);
+        continue;
+      }
+      if (reset || p.hidden || p.x === undefined) {
+        p.hidden = false;
         p.x = a.x;
         p.y = a.y;
         p.walk = false;
@@ -316,11 +320,7 @@ function connect() {
       }
     }
     if (m.own || m.ids || m.phase || m.time !== undefined || reset) update();
-    if ($("panel").open && !$("badge").hidden && (styles || m.own)) {
-      badgeState();
-      $("detail").textContent =
-        s.people[s.id].name + " · " + s.own.balance + " gold\n" + weapon();
-    }
+    if (m.bag || m.own || m.phase) refreshBag();
   };
 }
 function weapon() {
@@ -366,6 +366,10 @@ function update() {
         Math.floor(s.time / 60) +
         ":" +
         String(s.time % 60).padStart(2, "0");
+  $("shop").hidden = $("items").hidden = playing;
+  $("progress").hidden = !playing;
+  $("earned").textContent =
+    "Gold earned · " + s.own.earned + " / " + GOLD_LIMIT;
   $("gold").textContent = "● " + s.own.balance;
   $("watch").hidden = me.alive || !playing;
   $("role").textContent =
@@ -394,7 +398,7 @@ function update() {
       }[s.own.role];
   }
 }
-function input(fire = false, throwing = false) {
+function input(fire = false, throwing = false, ghost = false) {
   if (!s?.map || !s.people[s.id].alive || s.result || ws.readyState !== 1)
     return;
   const down = (a, b) => Number(keys.has(a) || keys.has(b));
@@ -403,6 +407,7 @@ function input(fire = false, throwing = false) {
   const now = performance.now(),
     value = [dx, dy, angle.toFixed(2), s.round].join();
   if (
+    !ghost &&
     !fire &&
     (now - sent < 33 ||
       (value === lastInput && ((!dx && !dy) || now - sent < 450)))
@@ -417,12 +422,49 @@ function input(fire = false, throwing = false) {
       angle,
       fire,
       throwing,
+      ghost: ghost || undefined,
     }),
   );
   lastInput = value;
   sent = now;
 }
+function activate() {
+  if (
+    s?.phase === "Playing" &&
+    s.own.role === "Murderer" &&
+    s.bag?.equipped.murderer === "ghost"
+  )
+    input(false, false, true);
+}
+$("ability").onclick = activate;
+function skill(t, me) {
+  const btn = $("ability");
+  const canUse = s.phase === "Playing" && me.alive;
+  const equipped = s.bag?.equipped;
+  const ghost =
+    canUse && s.own.role === "Murderer" && equipped?.murderer === "ghost";
+  const magnet =
+    canUse && s.own.role === "Innocent" && equipped?.innocent === "magnet";
+  const now = s.ghost ? t - s.ghost.offset : 0;
+  s.veiled = !!(ghost && s.ghost && now < s.ghost.until);
+  const waiting = ghost && s.ghost && now < s.ghost.ready;
+  const hidden = !ghost && !magnet;
+  if (btn.hidden !== hidden) btn.hidden = hidden;
+  if (hidden) return;
+  const disabled = !!(magnet || waiting);
+  if (btn.disabled !== disabled) btn.disabled = disabled;
+  const label = magnet
+    ? "Magnet · Passive"
+    : s.veiled
+      ? "Ghost · " + ((s.ghost.until - now) / 1000).toFixed(1) + "s"
+      : waiting
+        ? "Ghost · " + Math.ceil((s.ghost.ready - now) / 1000) + "s"
+        : "[F] Ghost";
+  if (btn.textContent !== label) btn.textContent = label;
+}
 window.onkeydown = (e) => {
+  if ($("loadout").open || $("panel").open || $("closet").open) return;
+  if (e.code === "KeyF" && !e.repeat) activate();
   if (s && !$("panel").open && !$("closet").open) keys.add(e.code);
 };
 window.onkeyup = (e) => keys.delete(e.code);
@@ -456,12 +498,16 @@ function render(t) {
     update();
   }
   const me = s.people[s.id];
+  skill(t, me);
   let focus = me;
   const slow = 1 - Math.exp(-dt / 68),
     fast = 1 - Math.exp(-dt / 26);
-  for (const id of s.ids) move(s.people[id], id === s.id ? fast : slow);
+  for (const id of s.ids)
+    if (!s.people[id].hidden) move(s.people[id], id === s.id ? fast : slow);
   if (!me.alive) {
-    const live = s.ids.filter((id) => s.people[id].alive);
+    const live = s.ids.filter(
+      (id) => s.people[id].alive && !s.people[id].hidden,
+    );
     focus = s.people[live[watch % live.length]] || me;
     const status = "Spectating · " + focus.name;
     if (!s.result && $("role").textContent !== status)

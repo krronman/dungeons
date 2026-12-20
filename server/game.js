@@ -1,6 +1,16 @@
+import {
+  items,
+  starter,
+  GOLD_LIMIT,
+  ROUND_SECONDS,
+  DIS,
+} from "../mystery/catalog.js";
+import { has } from "./inventory.js";
 import { randomInt, randomUUID } from "node:crypto";
 import { lobby, maps, free, trace, radius } from "./maps.js";
 const distance = (p, q) => Math.hypot(p.x - q.x, p.y - q.y);
+// Existing movement rate expressed in character widths per second.
+const walkSpeed = (25 / 3) * DIS;
 function shuffle(items) {
   for (let i = items.length - 1; i > 0; i--) {
     const j = randomInt(i + 1);
@@ -38,7 +48,11 @@ function reset(p, pos, role = null) {
     dx: 0,
     dy: 0,
     ready: 0,
-    earned: 0,
+    earned: role ? 0 : (p.earned ?? 0),
+    ghostUntil: 0,
+    ghostReady: 0,
+    ghostStart: 0,
+    checkedCoins: null,
   });
   if (role) p.last = role;
 }
@@ -53,7 +67,7 @@ export class Room {
   end = 0;
   round = 0;
   result = null;
-  constructor(cap = 8, duration = 120, countdown = 10) {
+  constructor(cap = 8, duration = ROUND_SECONDS, countdown = 10) {
     Object.assign(this, { cap, duration, countdown });
   }
   join(p) {
@@ -61,6 +75,7 @@ export class Room {
     const spot = lobby.points.find((s) =>
       this.players.every((q) => distance(q, s) > 32),
     );
+    p.bag ??= starter();
     reset(p, spot);
     this.players.push(p);
     this.ids = null;
@@ -90,7 +105,14 @@ export class Room {
           this.players.every((p) => distance(p, { x, y }) > 48)
         )
           supply.push({ x, y });
-    this.coins = shuffle(supply).slice(0, 36);
+    // Stratify by district so both new wings receive gold each round.
+    const districts = Array.from({ length: 12 }, () => []);
+    for (const coin of supply)
+      districts[
+        Math.floor((coin.x * 4) / this.map.w) +
+          4 * Math.floor((coin.y * 3) / this.map.h)
+      ].push(coin);
+    this.coins = districts.flatMap((group) => shuffle(group).slice(0, 8));
   }
   check(now) {
     if (this.phase === "Playing") {
@@ -105,7 +127,8 @@ export class Room {
       if (!caught && !alone && now < this.end) return;
       this.phase = "Results";
       if (this.flight) {
-        this.events.push({ kind: "land", id: this.flight.event.id });
+        if (!this.flight.concealed)
+          this.events.push({ kind: "land", id: this.flight.event.id });
         this.flight = null;
       }
       this.end = now + 7000;
@@ -127,13 +150,36 @@ export class Room {
       } else if (now >= this.end) this.start(now);
     }
   }
-  eliminate(p) {
+  ghost(p, now) {
+    const skill = items.ghost;
+    if (
+      this.phase !== "Playing" ||
+      now >= this.end ||
+      !p.alive ||
+      p.role !== "Murderer" ||
+      !has(p, "ghost") ||
+      now < p.ghostReady
+    )
+      return false;
+    p.ghostStart = now;
+    if (this.flight?.owner === p) this.flight.concealed = true;
+    p.ghostUntil = now + skill.duration;
+    p.ghostReady = now + skill.cooldown;
+    return true;
+  }
+  eliminate(p, killer) {
     p.alive = false;
     if (p.armed) {
       this.gun = { x: p.x, y: p.y, ready: p.ready };
       p.armed = false;
     }
-    this.events.push({ kind: "out", x: p.x, y: p.y, name: p.name });
+    this.events.push({
+      kind: "out",
+      ...(killer && !killer.bag.equipped.kill ? { quiet: true } : {}),
+      x: p.x,
+      y: p.y,
+      name: p.name,
+    });
   }
   // Only the launch and the end of a flight go over the wire.
   flight = null;
@@ -150,6 +196,7 @@ export class Room {
     }
     const event = {
       kind: "throw",
+      ...(has(p, "jade") ? { skin: "jade" } : {}),
       id: p.id,
       x: p.x,
       y: p.y,
@@ -157,8 +204,16 @@ export class Room {
       len,
       speed: 720,
     };
-    this.flight = { event, owner: p, dx, dy, now, travel: 0 };
-    this.events.push(event);
+    this.flight = {
+      event,
+      owner: p,
+      dx,
+      dy,
+      now,
+      travel: 0,
+      concealed: now < p.ghostUntil,
+    };
+    if (now >= p.ghostUntil) this.events.push(event);
   }
   advance(now) {
     const f = this.flight;
@@ -184,14 +239,15 @@ export class Room {
     f.travel = end;
     if (victim || end >= e.len) {
       this.flight = null;
-      this.events.push({
-        kind: "land",
-        id: e.id,
-        x: e.x + end * dx,
-        y: e.y + end * dy,
-      });
+      if (!f.concealed)
+        this.events.push({
+          kind: "land",
+          id: e.id,
+          x: e.x + end * dx,
+          y: e.y + end * dy,
+        });
       if (victim) {
-        this.eliminate(victim);
+        this.eliminate(victim, f.owner);
         this.check(now);
       }
     }
@@ -217,13 +273,15 @@ export class Room {
     if (throwing) {
       if (!knife || now < p.throwReady) return;
       p.prepare = { at: now + 500, angle: p.angle };
-      this.events.push({
-        kind: "prepare",
-        id: p.id,
-        a: p.angle,
-        x: p.x,
-        y: p.y,
-      });
+      if (now >= p.ghostUntil)
+        this.events.push({
+          kind: "prepare",
+          ...(has(p, "jade") ? { skin: "jade" } : {}),
+          id: p.id,
+          a: p.angle,
+          x: p.x,
+          y: p.y,
+        });
       return;
     }
     if (now < p.ready || (!knife && !p.armed)) return;
@@ -246,16 +304,21 @@ export class Room {
         target = q;
       }
     }
-    this.events.push({
-      kind: knife ? "slash" : "shot",
-      id: p.id,
-      x: p.x,
-      y: p.y,
-      a: p.angle,
-      len: reach,
-    });
+    if (now >= p.ghostUntil)
+      this.events.push({
+        kind: knife ? "slash" : "shot",
+        ...(knife && !p.bag.equipped.trail ? { quiet: true } : {}),
+        ...(has(p, knife ? "jade" : "brass")
+          ? { skin: knife ? "jade" : "brass" }
+          : {}),
+        id: p.id,
+        x: p.x,
+        y: p.y,
+        a: p.angle,
+        len: reach,
+      });
     if (target) {
-      this.eliminate(target);
+      this.eliminate(target, p);
       if (!knife && target.role !== "Murderer") this.eliminate(p);
       this.check(now);
     }
@@ -276,7 +339,15 @@ export class Room {
       if (!p.alive || this.phase === "Results") continue;
       this.release(p, now);
       if (this.phase === "Results") break;
-      const speed = (175 * dt) / Math.max(1, Math.hypot(p.dx, p.dy));
+      // Integrate only the time inside Ghost, including partial boundary ticks.
+      const boosted =
+        Math.max(
+          0,
+          Math.min(p.ghostUntil, now) - Math.max(p.ghostStart, now - dt * 1000),
+        ) / 1000;
+      const speed =
+        (walkSpeed * (dt + boosted * (items.ghost.speed - 1))) /
+        Math.max(1, Math.hypot(p.dx, p.dy));
       const x = p.x + p.dx * speed,
         y = p.y + p.dy * speed;
       if (p.dx && free(this.map, x, p.y)) p.x = x;
@@ -288,20 +359,50 @@ export class Room {
         this.gun = null;
       }
 
-      if (!p.dx && !p.dy && p.checkedCoins === this.coins) continue;
+      if (
+        p.earned >= GOLD_LIMIT ||
+        (!p.dx && !p.dy && p.checkedCoins === this.coins)
+      )
+        continue;
+      const magnet = p.role === "Innocent" && has(p, "magnet");
       p.checkedCoins = this.coins;
-      let i = 0;
-      for (; i < this.coins.length; i++) {
+      for (let i = 0; i < this.coins.length && p.earned < GOLD_LIMIT;) {
         const coin = this.coins[i];
-        if ((p.x - coin.x) ** 2 + (p.y - coin.y) ** 2 < 529) break;
+        const dx = coin.x - p.x,
+          dy = coin.y - p.y,
+          d2 = dx * dx + dy * dy;
+        if (magnet) {
+          if (
+            d2 > items.magnet.radius ** 2 ||
+            !free(this.map, coin.x, coin.y, 0)
+          ) {
+            i++;
+            continue;
+          }
+          const d = Math.sqrt(d2);
+          if (d && trace(this.map, p, dx / d, dy / d, d) < d) {
+            i++;
+            continue;
+          }
+        } else if (d2 >= 23 ** 2) {
+          i++;
+          continue;
+        }
+        this.coins.splice(i, 1);
+        p.earned++;
+        p.balance++;
+        p.reward?.();
+        if (now >= p.ghostUntil)
+          this.events.push(
+            magnet && d2 >= 23 ** 2
+              ? { kind: "pull", x: coin.x, y: coin.y, to: p.id }
+              : { kind: "coin", x: p.x, y: p.y },
+          );
+        if (!magnet) {
+          p.checkedCoins = null;
+          break;
+        }
       }
-      if (i === this.coins.length) continue;
-      p.checkedCoins = null;
-      this.coins.splice(i, 1);
-      p.earned++;
-      p.balance++;
-      p.reward?.();
-      this.events.push({ kind: "coin", x: p.x, y: p.y });
     }
     if (this.phase === "Playing") this.advance(now);
   }

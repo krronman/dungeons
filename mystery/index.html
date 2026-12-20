@@ -53,7 +53,7 @@
         <div id="clock"></div>
         <div>
           <b id="gold"></b> <button id="outfit">Character</button>
-          <button id="items">Bag</button>
+          <button id="shop">Shop</button><button id="items">Inventory</button>
           <button id="settings" aria-label="Settings">⚙</button>
         </div>
       </header>
@@ -62,9 +62,12 @@
       <div id="banner"></div>
       <footer>
         <div id="role"></div>
+        <div id="progress" hidden>
+          <span id="earned"></span> <button id="ability" hidden></button>
+        </div>
         <button id="watch" hidden>Next player →</button
         ><small id="hint"
-          >WASD / arrows · Move &nbsp; Mouse · Aim &nbsp; Click · Attack</small
+          >WASD / arrows · Move &nbsp; Wheel · Zoom &nbsp; Click · Attack</small
         >
       </footer>
     </section>
@@ -78,9 +81,22 @@
           effects</label
         >
       </div>
-      <button id="badge" hidden>Gold star · 5 coins</button>
+
       <button id="exit" hidden>Leave</button>
       <button id="close">Done</button>
+    </dialog>
+    <dialog id="loadout" aria-labelledby="bagTitle">
+      <div class="shopHead">
+        <h2 id="bagTitle"></h2>
+        <b id="purse"></b><button id="dismiss" aria-label="Close">×</button>
+      </div>
+      <nav
+        id="categories"
+        role="tablist"
+        aria-label="Inventory categories"
+      ></nav>
+      <div id="goods"></div>
+      <p id="receipt" role="status"></p>
     </dialog>
     <dialog id="closet">
       <h2>Character</h2>

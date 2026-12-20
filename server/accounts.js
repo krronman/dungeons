@@ -1,3 +1,4 @@
+import { readInventory } from "./inventory.js";
 import bcrypt from "bcrypt";
 import { randomBytes, randomUUID } from "node:crypto";
 
@@ -46,8 +47,9 @@ async function read(key) {
     "balance",
     "look",
     "version",
+    "inventory",
   );
-  if (!Array.isArray(row) || row.length !== 4) throw Error("Invalid profile");
+  if (!Array.isArray(row) || row.length !== 5) throw Error("Invalid profile");
   if (row.every((v) => v === null)) return null;
   const [identity, coins, style, rev] = row,
     user = JSON.parse(identity);
@@ -71,7 +73,7 @@ async function read(key) {
     ![balance, version].every((n) => Number.isSafeInteger(n) && n >= 0)
   )
     throw Error("Invalid account");
-  return { ...user, balance, look, version };
+  return { ...user, balance, look, version, bag: readInventory(row[4]) };
 }
 
 // Each write replaces one snapshot only if its previous version still matches.
@@ -80,11 +82,16 @@ const saveScript = `
 local v=redis.call('HGET',KEYS[1],'version') or '0'
 if redis.call('HGET',KEYS[1],'operation')==ARGV[2] then return 1 end
 if v~=ARGV[1] or redis.call('HEXISTS',KEYS[1],'identity')==0 then return 0 end
-redis.call('HSET',KEYS[1],'version',tonumber(v)+1,'operation',ARGV[2],'balance',ARGV[3],'look',ARGV[4])
+redis.call('HSET',KEYS[1],'version',tonumber(v)+1,'operation',ARGV[2],'balance',ARGV[3],'look',ARGV[4],'inventory',ARGV[5])
 return 1`;
 const active = new Map();
 function profile(key, user) {
-  const state = { name: user.name, look: user.look, balance: user.balance };
+  const state = {
+    name: user.name,
+    look: user.look,
+    balance: user.balance,
+    bag: user.bag,
+  };
   let version = user.version,
     dirty = false,
     timer,
@@ -114,6 +121,7 @@ function profile(key, user) {
               randomUUID(),
               String(state.balance),
               state.look,
+              JSON.stringify(state.bag),
             ];
           }
           if ((await command("EVAL", saveScript, "1", key, ...operation)) !== 1)

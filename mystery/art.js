@@ -194,6 +194,20 @@ function block([x, y, w, h, k], green) {
       }
     }
 }
+let zoom = 1,
+  targetZoom = 1;
+canvas.addEventListener(
+  "wheel",
+  (e) => {
+    if (!canvas.classList.contains("live") || e.ctrlKey) return;
+    e.preventDefault();
+    targetZoom = Math.max(
+      0.7,
+      Math.min(1.85, targetZoom * Math.exp(-Math.sign(e.deltaY) * 0.14)),
+    );
+  },
+  { passive: false },
+);
 export function draw(s, focus, t, dt, fx, show, particles, mouse) {
   const scale = Math.max(
     0.65,
@@ -201,13 +215,17 @@ export function draw(s, focus, t, dt, fx, show, particles, mouse) {
       ? Math.min(1.5, innerWidth / 1080, innerHeight / 740)
       : Math.min(1.65, innerWidth / 800, innerHeight / 520),
   );
-  const w = Math.round(innerWidth / scale),
-    h = Math.round(innerHeight / scale);
-  if (canvas.width !== w || canvas.height !== h) {
-    canvas.width = w;
-    canvas.height = h;
+  const width = Math.round(innerWidth / scale),
+    height = Math.round(innerHeight / scale);
+  zoom += (targetZoom - zoom) * (1 - Math.exp(-dt / 100));
+  if (Math.abs(zoom - targetZoom) < 0.001) zoom = targetZoom;
+  const w = width / zoom,
+    h = height / zoom;
+  if (canvas.width !== width || canvas.height !== height) {
+    canvas.width = width;
+    canvas.height = height;
   }
-  box(0, 0, w, h, "#101122");
+  box(0, 0, width, height, "#101122");
   const m = s.map,
     green = m.name === "Glasshouse";
   if (previous !== m.name) {
@@ -223,6 +241,8 @@ export function draw(s, focus, t, dt, fx, show, particles, mouse) {
         (m.plaza ? Math.max(-64, Math.min(64, (cam.y - m.h / 2) * 0.5)) : 0),
     );
   c.save();
+  c.imageSmoothingEnabled = false;
+  c.scale(zoom, zoom);
   c.translate(-left, -top);
   box(-7, -7, m.w + 14, m.h + 14, "#75608a");
   if (m.plaza) {
@@ -243,8 +263,26 @@ export function draw(s, focus, t, dt, fx, show, particles, mouse) {
           if ((x * 13 + y * 7) % 224 === 0)
             box(x + 7, y + 9, 7, 2, "#ffffff0d");
         }
-      const cx = m.w / 2,
-        cy = m.h / 2;
+      // Original atrium and two new wings.
+      for (const [a, b] of [
+        [46, 8],
+        [46, 26],
+        [16, 33],
+        [32, 33],
+      ]) {
+        box(a * 32 - 72, b * 32 - 46, 144, 92, green ? "#306163" : "#474266");
+        for (let j = -2; j <= 2; j++)
+          for (const d of [-1, 1])
+            box(
+              a * 32 + j * 28 - 5,
+              b * 32 + d * 34,
+              10,
+              4,
+              green ? "#68ae90" : "#ad8c68",
+            );
+      }
+      const cx = 640,
+        cy = 448;
       for (const [o, col] of [
         [0, "#663752"],
         [5, "#d89261"],
@@ -283,17 +321,53 @@ export function draw(s, focus, t, dt, fx, show, particles, mouse) {
   }
   for (const id of s.ids) {
     const p = s.people[id];
+    if (p.hidden) continue;
     if (
       p.x > left - 65 &&
       p.x < left + w + 65 &&
       p.y > top - 30 &&
       p.y < top + h + 55
-    )
-      actor(p, t, id === s.id, show);
+    ) {
+      if (s.veiled && id === s.id) {
+        c.save();
+        c.globalAlpha = 0.4;
+        actor(p, t, true, show);
+        c.restore();
+        const phase = t * 0.004;
+        for (let i = 0; i < 8; i++)
+          box(
+            p.x + 22 * Math.cos(phase + (i * Math.PI) / 4),
+            p.y + 13 * Math.sin(phase + (i * Math.PI) / 4),
+            3,
+            3,
+            "#8eeafa",
+          );
+      } else actor(p, t, id === s.id, show);
+    }
   }
   weapons(c, s, t, fx, particles);
   for (const e of fx) {
-    if (e.id) continue;
+    if (e.id || e.quiet) continue;
+    if (e.kind === "pull") {
+      const target = s.people[e.to],
+        progress = Math.min(1, Math.max(0, (t - e.t) / 235));
+      if (target && progress < 1) {
+        c.save();
+        c.globalAlpha = 1 - progress * 0.7;
+        c.drawImage(
+          gold,
+          Math.round(e.x + (target.x - e.x) * progress - 8),
+          Math.round(
+            e.y +
+              (target.y - e.y) * progress -
+              10 * Math.sin(progress * Math.PI) -
+              9,
+          ),
+        );
+        c.restore();
+      }
+      continue;
+    }
     const a = (t - e.t) / 440;
     if (a >= 1) continue;
     c.save();
