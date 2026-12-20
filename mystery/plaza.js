@@ -2,6 +2,9 @@ const ink = "#27384c",
   cream = "#fff2ce",
   stone = "#e9e0ce";
 let floor;
+export function releasePlaza() {
+  floor = null;
+}
 function brush(c) {
   return (x, y, w, h, col) => {
     c.fillStyle = col;

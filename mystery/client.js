@@ -1,4 +1,5 @@
-import { night, draw } from "./art.js";
+import { move, dress, character } from "./character.js";
+import { night, draw, aim } from "./art.js";
 const $ = (id) => document.getElementById(id);
 let s,
   ws,
@@ -13,7 +14,16 @@ let s,
   notice = 0;
 const keys = new Set(),
   mouse = { x: 0.5, y: 0.5 };
-$("name").value = localStorage.alias || "";
+let animation = 0,
+  pendingLook,
+  lastStyle = -Infinity;
+let mode = "login",
+  guest = false,
+  retry,
+  styleTimer,
+  leaving = false;
+localStorage.removeItem("ticket");
+sessionStorage.removeItem("ticket");
 night();
 window.onresize = () => {
   if (!s?.map) night();
@@ -21,6 +31,10 @@ window.onresize = () => {
 function panel(title, text, prefs = false) {
   $("heading").textContent = title;
   $("detail").textContent = text;
+  $("exit").hidden = !prefs;
+  $("exit").textContent = guest ? "Leave game" : "Log out";
+  $("badge").hidden = title !== "Inventory";
+  if (title === "Inventory") badgeState();
   $("prefs").hidden = !prefs;
   $("panel").showModal();
   keys.clear();
@@ -50,76 +64,245 @@ for (const id of ["names", "effects"]) {
   $(id).checked = localStorage[id] !== "off";
   $(id).onchange = () => (localStorage[id] = $(id).checked ? "on" : "off");
 }
-$("entry").onsubmit = (e) => {
-  e.preventDefault();
+
+function badgeState() {
+  const owned = s.people[s.id].badge;
+  $("badge").disabled = owned || s.own.balance < 5;
+  $("badge").textContent = owned
+    ? "★ Gold star owned"
+    : "Buy gold name star · 5 coins";
+}
+$("badge").onclick = () => {
+  if (ws?.readyState === 1) ws.send(JSON.stringify({ buy: "star" }));
+};
+const preview = $("preview").getContext("2d");
+function previewLook() {
+  const me = s.people[s.id];
+  preview.clearRect(0, 0, 54, 60);
+  preview.save();
+  preview.translate(27, 33);
+  character(
+    preview,
+    { shirt: me.shirt, pants: me.pants, angle: Math.PI / 2 },
+    0,
+  );
+  preview.restore();
+}
+$("outfit").onclick = () => {
+  if (!s?.map) return;
+  const me = s.people[s.id];
+  $("shirt").value = me.shirt;
+  $("pants").value = me.pants;
+  $("styleNote").textContent = guest
+    ? "Guest outfit · this visit only"
+    : "Changes save to your account";
+  keys.clear();
+  previewLook();
+  $("closet").showModal();
+};
+for (const id of ["shirt", "pants"])
+  $(id).oninput = () => {
+    const look = $("shirt").value.slice(1) + $("pants").value.slice(1);
+    dress(s.people[s.id], look);
+    previewLook();
+    pendingLook = look;
+    clearTimeout(styleTimer);
+    styleTimer = setTimeout(sendStyle, 180);
+  };
+function sendStyle() {
+  clearTimeout(styleTimer);
+  if (!pendingLook || ws?.readyState !== 1) return;
+  const elapsed = performance.now() - lastStyle;
+  if (elapsed < 150) {
+    styleTimer = setTimeout(sendStyle, 150 - elapsed);
+    return;
+  }
+  ws.send(JSON.stringify({ look: pendingLook }));
+  lastStyle = performance.now();
+  pendingLook = null;
+}
+$("closet").onclose = sendStyle;
+window.addEventListener("pagehide", sendStyle);
+$("done").onclick = () => $("closet").close();
+async function request(action, body = {}) {
+  const res = await fetch("/account/" + action, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json();
+  if (!res.ok) throw Error(data.error || "Request failed");
+  return data;
+}
+function tab(action) {
+  mode = action;
   $("error").textContent = "";
-  localStorage.alias = $("name").value.trim();
+  for (const v of ["login", "register"])
+    $(v).setAttribute("aria-pressed", String(v === mode));
+  $("password").autocomplete =
+    mode === "login" ? "current-password" : "new-password";
+  $("enter").textContent = mode === "login" ? "Log in  →" : "Create account  →";
+  $("resume").hidden = true;
+  $("credentials").hidden = false;
+}
+for (const action of ["login", "register"])
+  $(action).onclick = () => tab(action);
+function busy(value) {
+  for (const b of $("entry").querySelectorAll("button")) b.disabled = value;
+}
+function start(asGuest, success) {
+  guest = asGuest;
+  leaving = false;
+  busy(false);
   $("home").hidden = true;
   $("hud").hidden = false;
   $("world").className = "live";
+  $("save").textContent = "";
+  if (success) {
+    $("feed").textContent = success;
+    notice = performance.now() + 2500;
+  }
   connect();
+}
+$("entry").onsubmit = async (e) => {
+  e.preventDefault();
+  busy(true);
+  const password = $("password").value;
+  $("password").value = "";
+  $("error").textContent = "Working…";
+  try {
+    await request(mode, { username: $("name").value, password });
+    start(false, mode === "login" ? "Signed in" : "Account created");
+  } catch (error) {
+    $("error").textContent = error.message;
+    busy(false);
+  }
+};
+$("guest").onclick = () => start(true, "Guest session");
+$("resume").onclick = () => start(false, "Welcome back");
+async function restore() {
+  try {
+    if (
+      (await request("session")).signedIn &&
+      !$("home").hidden &&
+      !$("name").value &&
+      !$("password").value &&
+      mode === "login"
+    ) {
+      $("resume").hidden = false;
+      $("credentials").hidden = true;
+    }
+  } catch {}
+}
+restore();
+function reset() {
+  s = null;
+  keys.clear();
+  fx.length = 0;
+  clearTimeout(styleTimer);
+  pendingLook = null;
+  cancelAnimationFrame(animation);
+  animation = 0;
+  $("panel").close();
+  $("closet").close();
+  for (const id of ["feed", "room", "role", "clock", "save", "gold"])
+    $(id).textContent = "";
+  $("watch").hidden = true;
+}
+function home(message) {
+  clearTimeout(retry);
+  reset();
+  $("hud").hidden = true;
+  $("home").hidden = false;
+  $("world").className = "";
+  night();
+  tab("login");
+  $("error").textContent = message;
+  restore();
+}
+$("exit").onclick = async () => {
+  leaving = true;
+  clearTimeout(retry);
+  sendStyle();
+  ws.onclose = null;
+  ws.close();
+  reset();
+  if (!guest) {
+    try {
+      await request("logout");
+    } catch {
+      return home("Logout failed. Reconnect and try again.");
+    }
+  }
+  home(guest ? "Guest session ended." : "Signed out.");
 };
 function connect() {
   $("banner").textContent = "Connecting…";
   ws = new WebSocket(location.origin.replace(/^http/, "ws") + "/play");
-  const alias = $("name").value;
-  ws.onopen = () =>
-    ws.send(
-      JSON.stringify({
-        name: alias,
-        token: sessionStorage.ticket || localStorage.ticket,
-      }),
-    );
-  ws.onclose = () => {
-    if (s?.map) sessionStorage.ticket = s.token;
-    s = null;
-    keys.clear();
-    fx = [];
+  ws.onopen = () => ws.send(JSON.stringify({ guest }));
+  ws.onclose = (e) => {
+    if (leaving) return;
+    if (e.code === 4001) return home("Session ended. Please log in again.");
+    reset();
     $("banner").textContent = "Reconnecting…";
-    setTimeout(connect, 1800);
+    retry = setTimeout(connect, 1800);
   };
   ws.onmessage = ({ data }) => {
+    if (leaving) return;
     const m = JSON.parse(data);
     if (m.error) {
       ws.onclose = null;
-      s = null;
-      $("hud").hidden = true;
-      $("home").hidden = false;
-      $("world").className = "";
-      night();
-      $("error").textContent = m.error;
-      $("name").focus();
+      home(m.error);
       return;
     }
-    if (m.own) m.own.offset = performance.now() - m.own.now;
-    if (m.token) {
-      sessionStorage.ticket = m.token;
-      localStorage.ticket ??= m.token;
+    if (m.saving !== undefined) {
+      $("save").textContent = m.saving ? "Save delayed · retrying…" : "";
+      return;
+    }
+    if (m.id) {
       s = { ...m, people: {}, tick: 0 };
       return;
     }
+    if (m.own) m.own.offset = performance.now() - m.own.now;
     if (!s || m.tick <= s.tick) return;
-    const { actors = [], events = [], ...delta } = m;
+    const { actors = [], events = [], styles, ...delta } = m;
     const reset = m.map && m.map.name !== s.map?.name;
     if (reset) {
-      s.people = {};
       fx = [];
       watch = 0;
       keys.clear();
       announcement = performance.now() + 2800;
     }
     Object.assign(s, delta);
+    if (!animation) animation = requestAnimationFrame(frame);
     for (const a of actors) {
-      const p = (s.people[a.id] ??= { x: a.x, y: a.y });
-      Object.assign(p, {
-        name: a.name,
-        angle: a.angle,
-        alive: a.alive,
-        tx: a.x,
-        ty: a.y,
-      });
+      let p = s.people[a.id];
+      if (!p) {
+        p = s.people[a.id] = {};
+        dress(p);
+      }
+      if (reset || p.x === undefined) {
+        p.x = a.x;
+        p.y = a.y;
+        p.walk = false;
+        p.step = 0;
+      }
+      if (a.name) p.name = a.name;
+      p.angle = a.angle;
+      p.alive = a.alive;
+      p.tx = a.x;
+      p.ty = a.y;
     }
-    for (const id in s.people) if (!s.ids.includes(id)) delete s.people[id];
+    if (styles)
+      for (const id in styles) {
+        const p = s.people[id];
+        if (p) {
+          if (id !== s.id || !pendingLook) dress(p, styles[id]);
+          p.badge = styles[id].length === 13;
+        }
+      }
+    if (m.ids)
+      for (const id in s.people) if (!s.ids.includes(id)) delete s.people[id];
     for (const e of events) {
       if (e.kind === "throw") fx = fx.filter((q) => q.kind !== "prepare");
       if (e.kind === "land") {
@@ -132,11 +315,18 @@ function connect() {
         notice = performance.now() + 2300;
       }
     }
-    update();
+    if (m.own || m.ids || m.phase || m.time !== undefined || reset) update();
+    if ($("panel").open && !$("badge").hidden && (styles || m.own)) {
+      badgeState();
+      $("detail").textContent =
+        s.people[s.id].name + " · " + s.own.balance + " gold\n" + weapon();
+    }
   };
 }
 function weapon() {
   const now = performance.now() - s.own.offset;
+  if (now >= s.own.reload && now >= s.own.prep && now >= s.own.throwReady)
+    return equipment();
   for (const [end, label] of [
     [s.own.reload, "Reloading"],
     [s.own.prep, "Preparing"],
@@ -147,6 +337,9 @@ function weapon() {
         label + " · " + (Math.ceil((end - now) / 100) / 10).toFixed(1) + "s"
       );
   }
+  return equipment();
+}
+function equipment() {
   return s.own.armed
     ? "Revolver · ∞"
     : s.own.role === "Murderer"
@@ -230,7 +423,7 @@ function input(fire = false, throwing = false) {
   sent = now;
 }
 window.onkeydown = (e) => {
-  if (s && !$("panel").open) keys.add(e.code);
+  if (s && !$("panel").open && !$("closet").open) keys.add(e.code);
 };
 window.onkeyup = (e) => keys.delete(e.code);
 window.onblur = () => keys.clear();
@@ -246,7 +439,7 @@ $("world").onpointerdown = (e) => {
     s.people[s.id].alive
   ) {
     window.onpointermove(e);
-    render(performance.now());
+    angle = aim(mouse);
     input(true, e.button === 2);
   }
 };
@@ -254,31 +447,39 @@ function render(t) {
   const dt = Math.max(0, t - last);
   last = t;
   if (!s?.map) return;
-  if (t > notice) $("feed").textContent = "";
+  if (notice && t > notice) {
+    notice = 0;
+    $("feed").textContent = "";
+  }
   if (t > announcement && announcement) {
     announcement = 0;
     update();
   }
-  const me = s.people[s.id],
-    live = s.ids.map((id) => s.people[id]).filter((p) => p.alive);
-  for (const p of Object.values(s.people)) {
-    p.walk = Math.hypot(p.tx - p.x, p.ty - p.y) > 0.6;
-    const factor = 1 - Math.exp(-dt / (p === me ? 26 : 68));
-    p.x += (p.tx - p.x) * factor;
-    p.y += (p.ty - p.y) * factor;
+  const me = s.people[s.id];
+  let focus = me;
+  const slow = 1 - Math.exp(-dt / 68),
+    fast = 1 - Math.exp(-dt / 26);
+  for (const id of s.ids) move(s.people[id], id === s.id ? fast : slow);
+  if (!me.alive) {
+    const live = s.ids.filter((id) => s.people[id].alive);
+    focus = s.people[live[watch % live.length]] || me;
+    const status = "Spectating · " + focus.name;
+    if (!s.result && $("role").textContent !== status)
+      $("role").textContent = status;
   }
-  const focus = me.alive ? me : live[watch % live.length] || me;
-  if (!me.alive && !s.result)
-    $("role").textContent = "Spectating · " + focus.name;
   if (me.alive && s.phase === "Playing") {
     const status = me.name + " · " + s.own.role + "\n" + weapon();
     if ($("role").textContent !== status) $("role").textContent = status;
   }
-  fx = fx.filter((e) =>
-    e.kind === "prepare"
-      ? !s.result && t - e.t < 600
-      : t - e.t < (e.kind === "throw" ? 750 : 440),
-  );
+  for (let i = fx.length - 1; i >= 0; i--) {
+    const e = fx[i];
+    if (
+      t - e.t >=
+        (e.kind === "throw" ? 750 : e.kind === "prepare" ? 600 : 440) ||
+      (e.kind === "prepare" && s.result)
+    )
+      fx.splice(i, 1);
+  }
   angle = draw(
     s,
     focus,
@@ -293,6 +494,5 @@ function render(t) {
 function frame(t) {
   render(t);
   input();
-  requestAnimationFrame(frame);
+  animation = requestAnimationFrame(frame);
 }
-requestAnimationFrame(frame);

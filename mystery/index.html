@@ -12,16 +12,37 @@
       <div class="crest">✦ &nbsp; THE MIDNIGHT SOCIETY &nbsp; ✦</div>
       <h1>NIGHT<span>WARD</span></h1>
       <p class="tag">A multiplayer murder mystery</p>
-      <form id="entry"><div role="alert" id="error"></div>
-        <label for="name">YOUR ALIAS</label
-        ><input
-          id="name"
-          maxlength="14"
-          autocomplete="off"
-          required
-          placeholder="Enter a name"
-        /><button>Enter lobby &nbsp; →</button>
-        <small>2+ players &nbsp; · &nbsp; Automatic matchmaking</small>
+      <form id="entry">
+        <div class="tabs">
+          <button type="button" id="login" aria-pressed="true">Login</button
+          ><button type="button" id="register" aria-pressed="false">
+            Register
+          </button>
+        </div>
+        <div role="alert" id="error"></div>
+        <div id="credentials">
+          <label for="name">USERNAME</label
+          ><input
+            id="name"
+            maxlength="14"
+            autocomplete="username"
+            required
+            placeholder="Your name"
+          />
+          <label for="password">PASSWORD</label
+          ><input
+            type="password"
+            id="password"
+            required
+            minlength="10"
+            autocomplete="current-password"
+            placeholder="At least 10 characters"
+          />
+          <button id="enter">Log in →</button>
+        </div>
+        <button id="resume" type="button" hidden>Continue playing →</button>
+        <button id="guest" type="button">Play as Guest</button>
+        <small>Guest gold and outfits reset when you leave.</small>
       </form>
       <button class="plain" id="rules">How to play</button>
       <a href="/expedition/">Play Expedition ↗</a>
@@ -31,10 +52,12 @@
         <div id="room"></div>
         <div id="clock"></div>
         <div>
-          <b id="gold"></b> <button id="items">Bag</button>
+          <b id="gold"></b> <button id="outfit">Character</button>
+          <button id="items">Bag</button>
           <button id="settings" aria-label="Settings">⚙</button>
         </div>
       </header>
+      <div id="save" role="status"></div>
       <div id="feed"></div>
       <div id="banner"></div>
       <footer>
@@ -55,7 +78,19 @@
           effects</label
         >
       </div>
+      <button id="badge" hidden>Gold star · 5 coins</button>
+      <button id="exit" hidden>Leave</button>
       <button id="close">Done</button>
+    </dialog>
+    <dialog id="closet">
+      <h2>Character</h2>
+      <canvas id="preview" width="54" height="60"></canvas>
+      <div class="pick">
+        <label>Shirt<input id="shirt" type="color" /></label
+        ><label>Pants<input id="pants" type="color" /></label>
+      </div>
+      <small id="styleNote"></small>
+      <button id="done">Done</button>
     </dialog>
     <script type="module" src="/mystery/client.js"></script>
   </body>

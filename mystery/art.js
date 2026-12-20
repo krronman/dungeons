@@ -1,7 +1,8 @@
-import { plaza } from "./plaza.js";
+import { character } from "./character.js";
+import { plaza, releasePlaza } from "./plaza.js";
 import { weapons } from "./weapons.js";
-const canvas = document.querySelector("canvas"),
-  c = canvas.getContext("2d");
+const canvas = document.querySelector("#world");
+let c = canvas.getContext("2d");
 function box(x, y, w, h, color) {
   c.fillStyle = color;
   c.fillRect(Math.floor(x), Math.floor(y), w, h);
@@ -118,21 +119,17 @@ export function night() {
   box(0, 0, 560, h, shade);
 }
 let cam, previous;
-const colors = [
-  "#f5ae53",
-  "#5bd5c0",
-  "#e581a0",
-  "#939bff",
-  "#bbe071",
-  "#f98659",
-  "#69bffd",
-  "#d597f6",
-  "#ffdb72",
-  "#53cba6",
-  "#f79bd4",
-  "#b2bdf8",
-];
-function actor(p, i, t, me, show) {
+let arena;
+const gold = document.createElement("canvas");
+gold.width = 17;
+gold.height = 19;
+c = gold.getContext("2d");
+disc(8, 9, 8, "#9b5722");
+disc(8, 8, 7, "#ffbc37");
+box(5, 3, 5, 3, "#fff3a0");
+box(8, 7, 2, 5, "#ad702c");
+c = canvas.getContext("2d");
+function actor(p, t, me, show) {
   c.save();
   c.translate(Math.round(p.x), Math.round(p.y));
   if (!p.alive) {
@@ -142,40 +139,22 @@ function actor(p, i, t, me, show) {
     c.restore();
     return;
   }
-  const color = colors[i],
-    ink = "#100f23",
-    step = p.walk ? Math.round(3 * Math.sin(t / 68)) : 0;
-  box(-14, 9, 28, 6, "#100d2388");
+  const ink = "#100f23";
+  box(-12, 14, 24, 5, "#100d2388");
   if (me) {
-    box(-15, 15, 30, 2, "#ffdb72");
-    box(-3, -31, 6, 4, "#ffdb72");
-    box(-1, -27, 2, 2, "#ffdb72");
+    box(-13, 23, 26, 2, "#ffdb72");
+    box(-3, -35, 6, 3, "#ffdb72");
+    box(-1, -32, 2, 2, "#ffdb72");
   }
-  for (const d of [-1, 1]) box(d * 6 - 3, 6 + d * step, 6, 8, ink);
-  c.translate(0, -Math.abs(step));
-  box(-12, -8, 24, 18, ink);
-  box(-10, -6, 20, 14, color);
-  box(-10, 5, 20, 3, "#32294377");
-  box(-12, -19, 24, 17, ink);
-  box(-9, -22, 18, 4, ink);
-  box(-10, -17, 20, 12, color);
-  box(-7, -20, 14, 5, color);
-  const x = Math.round(Math.cos(p.angle) * 4);
-  if (Math.sin(p.angle) > -0.75) {
-    box(x - 8, -15, 16, 10, ink);
-    for (const d of [-1, 1]) box(x + d * 4 - 1, -13, 2, 5, "#fff4ce");
-  }
-  box(-9, -4, 18, 4, "#fff1c2");
-  box(-7, 0, 4, 4, "#fff1c2");
-  box(Math.cos(p.angle) * 13 - 3, Math.sin(p.angle) * 10 - 3, 6, 6, color);
+  character(c, p, t);
   if (show) {
     c.font = "bold 12px monospace";
     c.textAlign = "center";
     c.strokeStyle = ink;
     c.lineWidth = 4;
-    c.strokeText(p.name, 0, -36);
-    c.fillStyle = me ? "#ffe18e" : "white";
-    c.fillText(p.name, 0, -36);
+    c.strokeText(p.badge ? "★ " + p.name : p.name, 0, -39);
+    c.fillStyle = me || p.badge ? "#ffe18e" : "white";
+    c.fillText(p.badge ? "★ " + p.name : p.name, 0, -39);
   }
   c.restore();
 }
@@ -246,41 +225,72 @@ export function draw(s, focus, t, dt, fx, show, particles, mouse) {
   c.save();
   c.translate(-left, -top);
   box(-7, -7, m.w + 14, m.h + 14, "#75608a");
-  if (m.plaza) plaza(c, m, t);
-  else {
-    for (let y = 0; y < m.h; y += 32)
-      for (let x = 0; x < m.w; x += 32) {
-        box(x, y, 32, 32, green ? "#203943" : "#26253e");
-        box(x, y, 31, 31, green ? "#264450" : "#302f4c");
-        if ((x * 13 + y * 7) % 224 === 0) box(x + 7, y + 9, 7, 2, "#ffffff0d");
-      }
-    const cx = m.w / 2,
-      cy = m.h / 2;
-    for (const [o, col] of [
-      [0, "#663752"],
-      [5, "#d89261"],
-      [7, "#773c55"],
-    ])
-      box(cx - 128 + o, cy - 80 + o, 256 - 2 * o, 160 - 2 * o, col);
-    for (let i = -3; i <= 3; i++)
-      for (let j = -2; j <= 2; j++) {
-        box(cx + i * 32 - 2, cy + j * 28 - 5, 4, 10, "#c47563");
-        box(cx + i * 32 - 5, cy + j * 28 - 2, 10, 4, "#c47563");
-      }
-    for (const b of m.walls) block(b, green);
+  if (m.plaza) {
+    arena = null;
+    plaza(c, m, t);
+  } else {
+    if (!arena || arena.name !== m.name) {
+      releasePlaza();
+      const tile = document.createElement("canvas");
+      tile.width = m.w;
+      tile.height = m.h;
+      const screen = c;
+      c = tile.getContext("2d");
+      for (let y = 0; y < m.h; y += 32)
+        for (let x = 0; x < m.w; x += 32) {
+          box(x, y, 32, 32, green ? "#203943" : "#26253e");
+          box(x, y, 31, 31, green ? "#264450" : "#302f4c");
+          if ((x * 13 + y * 7) % 224 === 0)
+            box(x + 7, y + 9, 7, 2, "#ffffff0d");
+        }
+      const cx = m.w / 2,
+        cy = m.h / 2;
+      for (const [o, col] of [
+        [0, "#663752"],
+        [5, "#d89261"],
+        [7, "#773c55"],
+      ])
+        box(cx - 128 + o, cy - 80 + o, 256 - 2 * o, 160 - 2 * o, col);
+      for (let i = -3; i <= 3; i++)
+        for (let j = -2; j <= 2; j++) {
+          box(cx + i * 32 - 2, cy + j * 28 - 5, 4, 10, "#c47563");
+          box(cx + i * 32 - 5, cy + j * 28 - 2, 10, 4, "#c47563");
+        }
+      for (const b of m.walls) block(b, green);
+
+      c = screen;
+      arena = { name: m.name, tile };
+    }
+    c.drawImage(arena.tile, 0, 0);
   }
-  for (const { x, y } of s.coins) {
-    const yy = y + Math.sin(t / 260 + x) * 2;
-    disc(x, yy, 8, "#9b5722");
-    disc(x, yy - 1, 7, "#ffbc37");
-    box(x - 3, yy - 6, 5, 3, "#fff3a0");
-    box(x, yy - 2, 2, 5, "#ad702c");
+  for (const coin of s.coins) {
+    if (
+      coin.x < left - 10 ||
+      coin.x > left + w + 10 ||
+      coin.y < top - 12 ||
+      coin.y > top + h + 12
+    )
+      continue;
+    c.drawImage(
+      gold,
+      coin.x - 8,
+      coin.y - 9 + Math.round(Math.sin(t / 260 + coin.x) * 2),
+    );
   }
   if (s.gun) {
     const { x, y } = s.gun;
     disc(x, y, 20, "#44cfff77");
   }
-  s.ids.forEach((id, i) => actor(s.people[id], i, t, id === s.id, show));
+  for (const id of s.ids) {
+    const p = s.people[id];
+    if (
+      p.x > left - 65 &&
+      p.x < left + w + 65 &&
+      p.y > top - 30 &&
+      p.y < top + h + 55
+    )
+      actor(p, t, id === s.id, show);
+  }
   weapons(c, s, t, fx, particles);
   for (const e of fx) {
     if (e.id) continue;
@@ -301,5 +311,16 @@ export function draw(s, focus, t, dt, fx, show, particles, mouse) {
     c.restore();
   }
   c.restore();
-  return Math.atan2(mouse.y * h + top - focus.y, mouse.x * w + left - focus.x);
+  aimX = (focus.x - left) / w;
+  aimY = (focus.y - top) / h;
+  return aim(mouse);
+}
+
+let aimX = 0.5,
+  aimY = 0.5;
+export function aim(mouse) {
+  return Math.atan2(
+    (mouse.y - aimY) * canvas.height,
+    (mouse.x - aimX) * canvas.width,
+  );
 }

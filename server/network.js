@@ -1,3 +1,4 @@
+import { joinAccount, defaultLook, validLook } from "./accounts.js";
 import { randomUUID } from "node:crypto";
 import { Room } from "./game.js";
 function setting(key, def, min, max) {
@@ -6,16 +7,8 @@ function setting(key, def, min, max) {
 }
 const hz = setting("TICK_RATE", 30, 15, 60),
   cap = setting("ROOM_SIZE", 8, 2, 12);
-const names = new Set();
-const rooms = new Set(),
-  accounts = new Map();
-let db;
-if (process.env.REDIS_URL) {
-  const { createClient } = await import("redis");
-  db = createClient({ url: process.env.REDIS_URL, disableOfflineQueue: true });
-  db.on("error", () => console.error("Redis unavailable"));
-  await db.connect();
-}
+const rooms = new Set();
+const guestNames = new Set();
 function match(p) {
   for (const r of rooms) if (r.join(p)) return r;
   const r = new Room(
@@ -27,8 +20,10 @@ function match(p) {
   r.join(p);
   return r;
 }
-export function connect(ws) {
-  let reserved;
+export function connect(ws, req) {
+  let guest,
+    account,
+    lastStyle = -Infinity;
   let p,
     r,
     joining = false,
@@ -40,13 +35,10 @@ export function connect(ws) {
   }, 10000);
   ws.on("close", () => {
     clearTimeout(timeout);
-    if (reserved) names.delete(reserved);
+    if (guest) guestNames.delete(guest);
     if (!p) return;
     r.leave(p, performance.now());
     if (!r.players.length) rooms.delete(r);
-    const account = accounts.get(p.key);
-    account.active = false;
-    account.used = Date.now();
   });
   ws.on("message", async (raw) => {
     const now = performance.now();
@@ -63,59 +55,74 @@ export function connect(ws) {
     }
     if (!m || typeof m !== "object") return;
     if (!p) {
-      if (joining || typeof m.name !== "string") return;
+      if (joining) return;
       joining = true;
-      const reject = (error) => {
-        ws.send(JSON.stringify({ error }));
-        ws.close(1008);
-      };
-      const name = m.name.normalize("NFKC").trim().replace(/\s+/gu, " ");
-      if (!/^[\p{L}\p{N}_ -]{1,14}$/u.test(name))
-        return reject("Use 1–14 letters, numbers, spaces, _ or -.");
-      const folded = name.toUpperCase().toLowerCase().normalize("NFKC");
-      // Reserve before the first async profile lookup, across every room.
-      if (names.has(folded))
-        return reject("Username already in use. Choose another.");
-      reserved = folded;
-      names.add(folded);
-      try {
-        let key =
-          typeof m.token === "string" && /^[a-f0-9-]{36}$/.test(m.token)
-            ? m.token
-            : null;
-        let account = accounts.get(key);
-        if (key && !account && db) {
-          const value = await db.get("veil:" + key);
-          if (value !== null) account = { balance: Number(value) };
-        }
-        if (!account || account.active) {
-          key = randomUUID();
-          account = { balance: 0 };
-          if (db) await db.set("veil:" + key, "0");
-        }
+      let name,
+        balance = 0,
+        look = defaultLook;
+      if (m.guest === true) {
+        do {
+          guest = "Guest-" + randomUUID().slice(0, 6);
+        } while (guestNames.has(guest));
+        guestNames.add(guest);
+        name = guest;
+      } else {
+        account = await joinAccount(req, ws);
         if (ws.readyState !== 1) return;
-        // A concurrent reconnect may have acquired this profile during the read.
-        if (accounts.get(key)?.active) return ws.close(1013);
-        account.active = true;
-        accounts.set(key, account);
-        p = {
-          key,
-          id: randomUUID().slice(0, 12),
-          name,
-          ws,
-          balance: account.balance,
-          reward() {
-            account.balance++;
-            if (db)
-              db.incr("veil:" + key).catch(() =>
-                console.error("Coin write failed"),
-              );
-          },
+        if (account.error) {
+          ws.send(JSON.stringify({ error: account.error }));
+          ws.close(1008);
+          return;
+        }
+        ({ name, balance, look } = account.state);
+        account.state.notify = (failed) => {
+          if (ws.readyState === 1 && !!p.unsaved !== failed) {
+            p.unsaved = failed;
+            ws.send(JSON.stringify({ saving: failed }));
+          }
         };
-        r = match(p);
-        ws.send(JSON.stringify({ token: key, id: p.id, room: r.id, cap }));
-      } catch {
-        ws.close(1011);
+      }
+      clearTimeout(timeout);
+      p = {
+        id: randomUUID().slice(0, 12),
+        name,
+        ws,
+        balance,
+        look,
+        reward() {
+          if (account) {
+            account.state.balance = p.balance;
+            account.changed();
+          }
+        },
+      };
+      r = match(p);
+      ws.send(JSON.stringify({ id: p.id, room: r.id, cap }));
+      return;
+    }
+    if (m.buy === "star") {
+      if (p.balance >= 5 && p.look.length === 12) {
+        p.balance -= 5;
+        p.look += "1";
+        if (account) {
+          account.state.look = p.look;
+          p.reward();
+        }
+      }
+      return;
+    }
+    if (m.look !== undefined) {
+      if (
+        validLook(m.look) &&
+        m.look !== p.look.slice(0, 12) &&
+        now - lastStyle >= 100
+      ) {
+        lastStyle = now;
+        p.look = m.look + p.look.slice(12);
+        if (account) {
+          account.state.look = p.look;
+          account.changed();
+        }
       }
       return;
     }
@@ -142,27 +149,32 @@ export function connect(ws) {
 }
 const round = (n) => Math.round(n * 10) / 10;
 function broadcast(r, now) {
-  const actors = r.players.map(({ id, name, x, y, angle, alive }) => ({
-    id,
-    name,
-    x: round(x),
-    y: round(y),
-    angle: Math.round(angle * 100) / 100,
-    alive,
-  }));
+  // Compare primitive values once per actor. All sockets reuse the same rows.
+  if (!r.ids) {
+    r.ids = r.players.map((p) => p.id);
+  }
+  const ids = r.ids;
+  for (const p of r.players) {
+    const x = round(p.x),
+      y = round(p.y),
+      angle = Math.round(p.angle * 100) / 100;
+    const a = p.row;
+    if (
+      !a ||
+      a.x !== x ||
+      a.y !== y ||
+      a.angle !== angle ||
+      a.alive !== p.alive
+    )
+      p.row = { id: p.id, x, y, angle, alive: p.alive };
+  }
   const shared = {
     phase: r.phase,
     round: r.round,
     time: Math.max(0, Math.ceil((r.end - now) / 1000)),
     result: r.result,
     gun: r.gun,
-    coins: r.coins,
-    ids: actors.map((a) => a.id),
   };
-  const encoded = Object.fromEntries(
-    Object.entries(shared).map(([k, v]) => [k, JSON.stringify(v)]),
-  );
-  const rows = actors.map((a) => JSON.stringify(a));
   for (const p of r.players) {
     const ws = p.ws;
     if (ws.readyState !== 1 || ws.bufferedAmount > 32768) {
@@ -173,32 +185,69 @@ function broadcast(r, now) {
     if (full) {
       p.map = r.map;
       p.syncAt = now + 4000;
-      p.cache = {};
+      p.cache = { rows: new Map(), styles: p.cache?.styles ?? new Map() };
     }
     const packet = full ? { map: r.map } : {};
-    const own = {
-      role: p.role,
-      armed: p.armed,
-      reload: p.armed ? p.ready : 0,
-      throwReady: p.throwReady,
-      prep: p.prepare?.at || 0,
-      balance: p.balance,
-      earned: p.earned,
-    };
-    function changed(k, value) {
-      if (p.cache[k] === value) return false;
-      p.cache[k] = value;
-      return true;
+    const cache = p.cache;
+    const reload = p.armed ? p.ready : 0,
+      prep = p.prepare?.at || 0;
+    const own = cache.own;
+    if (
+      !own ||
+      own.role !== p.role ||
+      own.armed !== p.armed ||
+      own.reload !== reload ||
+      own.throwReady !== p.throwReady ||
+      own.prep !== prep ||
+      own.balance !== p.balance ||
+      own.earned !== p.earned
+    ) {
+      packet.own = cache.own = {
+        role: p.role,
+        armed: p.armed,
+        reload,
+        throwReady: p.throwReady,
+        prep,
+        balance: p.balance,
+        earned: p.earned,
+        now,
+      };
     }
-    if (changed("own", JSON.stringify(own))) packet.own = { ...own, now };
-    for (const k in shared) if (changed(k, encoded[k])) packet[k] = shared[k];
-    const updates = actors.filter((a, i) => changed(a.id, rows[i]));
-    if (updates.length) packet.actors = updates;
+    for (const k in shared)
+      if (cache[k] !== shared[k]) packet[k] = cache[k] = shared[k];
+    if (cache.roster !== ids) {
+      cache.roster = ids;
+      packet.ids = ids;
+      for (const id of cache.styles.keys())
+        if (!ids.includes(id)) {
+          cache.rows.delete(id);
+          cache.styles.delete(id);
+        }
+    }
+    // Coins are only removed between map transitions.
+    if (cache.count !== r.coins.length) {
+      cache.count = r.coins.length;
+      packet.coins = r.coins;
+    }
+    for (const q of r.players) {
+      let seen = cache.rows.get(q.id);
+      if (!seen) {
+        seen = {};
+        cache.rows.set(q.id, seen);
+        (packet.actors ??= []).push({ ...q.row, name: q.name });
+      } else if (seen.row !== q.row) (packet.actors ??= []).push(q.row);
+      seen.row = q.row;
+      if (cache.styles.get(q.id) !== q.look) {
+        if (cache.styles.has(q.id) || q.look !== defaultLook)
+          (packet.styles ??= {})[q.id] = q.look;
+        cache.styles.set(q.id, q.look);
+      }
+    }
     if (r.events.length) packet.events = r.events;
     if (Object.keys(packet).length)
       ws.send(JSON.stringify({ ...packet, tick: ++p.ws.frame }));
   }
-  r.events = [];
+  r.events.length = 0;
 }
 export function run(http) {
   let last = performance.now();
@@ -212,13 +261,5 @@ export function run(http) {
       broadcast(r, now);
     }
   }, 1000 / hz);
-  const cleanup = setInterval(() => {
-    for (const [k, a] of accounts)
-      if (!a.active && Date.now() - a.used > 3600000) accounts.delete(k);
-  }, 60000);
-  http.on("close", () => {
-    clearInterval(loop);
-    clearInterval(cleanup);
-    db?.close().catch(() => db.destroy());
-  });
+  http.on("close", () => clearInterval(loop));
 }

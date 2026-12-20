@@ -12,7 +12,14 @@ npm test
 npm start
 ```
 
-Open http://localhost:3000 in three browser windows, enter different aliases and join. Separate browser profiles keep guest saves distinct. The countdown starts at two players (Sheriff and Murderer). Additional players are Innocents. Names are normalized and reserved case-insensitively across active connections. Check that each window shows a different role. A fourth window joining during play enters another lobby. To test two simultaneous rounds, set `ROOM_SIZE=3` and open six clients. Check http://localhost:3000/health for a JSON response.
+Open http://localhost:3000 in three windows and select **Play as Guest** in each. The countdown starts at two players (Sheriff and Murderer). Additional players are Innocents. A fourth window joining during play enters another lobby. To test two simultaneous rounds, set `ROOM_SIZE=3` and open six clients. Check http://localhost:3000/health for a JSON response.
+
+## Accounts and outfits
+
+- **Play as Guest** works without a database. Every guest connection gets a temporary name. Disconnecting discards gold, clothing and purchases. Guest data never goes to Redis.
+- **Register** with a unique username of 1–14 letters, numbers, spaces, underscores or hyphens. Names are normalized and compared without case. The Guest- prefix is reserved. Passwords require at least 10 characters and at most 72 UTF-8 bytes. Registration signs you in.
+- **Login** restores your gold, outfit and badge. Use **Continue playing** after a reload or **Settings → Log out** to end your session. Only one connection can play on an account at once. A secure, HTTP-only cookie refers to a server session lasting up to 12 hours. Sessions expire on server restart. Use HTTPS in production. Plain HTTP sign-in is limited to localhost and loopback.
+- **Character** shows the player preview and independent shirt and pants pickers. **Bag** offers a cosmetic gold name star for five coins. The star has no gameplay effect.
 
 Move with WASD or arrows, aim with the mouse and left-click to attack. Walk onto coins or a dropped pistol to collect them. Use **Bag** for your inventory and the gear for name labels and particles. Spectators can cycle between survivors.
 
@@ -36,16 +43,21 @@ A disconnect during play counts as elimination. Reconnecting enters matchmaking 
 | TICK_RATE | 30 | 15–60 server updates per second |
 | ROUND_SECONDS | 120 | 10–600 seconds |
 | COUNTDOWN_SECONDS | 10 | 2–60 seconds |
-| REDIS_URL | unset | Optional private Redis connection URL for guest coin balances |
+| UPSTASH_REDIS_REST_URL | unset | Existing Upstash Redis HTTPS REST endpoint |
+| UPSTASH_REDIS_REST_TOKEN | unset | Server-only read/write REST token for that database |
+| REDIS_URL | unset | Optional Redis protocol fallback when both REST variables are absent |
 
-No environment variables are required locally. Keep Redis credentials in the service environment. With Redis enabled the server waits for Redis at startup. In-memory profiles expire after an hour offline or on restart. The browser stores a server-issued guest token. Clearing storage loses access to the save. Concurrent tabs using one token receive separate guest profiles. There is no account recovery. Redis write failures are logged and coins earned during outages may be lost.
+Set both REST variables on the server for registered accounts. Never commit credentials or put them in the browser. Each account uses a `nightward:user:` hash. Registration reserves its identity atomically with HSETNX. The identity includes a UUID, display name, bcrypt hash and creation time. Missing progress fields mean zero gold and the default outfit. The old anonymous guest keys are ignored.
 
-Rooms are process-local and restart with the service. Redis stores balances only. Multiple instances would require shared matchmaking, routing each room to its authoritative process and coordinating room lifecycle and state across processes.
+Changes are batched for 600 ms and flushed on disconnect. Version checks and operation IDs protect retries against duplicate rewards. If a save is delayed the game displays a warning. A crash before a flush or a prolonged database outage can lose unsaved changes. After disconnect the server stops retrying after ten consecutive failures. The database must permit HMGET, HSETNX and EVAL. The account tests simulate the REST endpoint locally without real credentials. To verify a configured database, register a fresh test user, collect gold, change both colors, log out and log back in from a separate browser profile.
+
+Rooms and active sessions are process-local. Multiple instances would require shared matchmaking, session coordination and routing each room to its authoritative process.
 
 ## Project layout
 
 - `server.js` serves Express routes, WebSocket connections, heartbeat, shutdown and the original expedition server.
-- `server/network.js` manages Nightward's `/play` sockets, room matching, input validation, guest profiles and per-client deltas with full updates every four seconds.
+- `server/accounts.js` manages authentication, Redis access and save retries. `server/network.js` handles room matching and private and public WebSocket updates. Movement deltas omit names and colors. Appearance changes are sent once, separately from movement.
+- `mystery/character.js` draws the reference-based player and derives eight-direction animation from interpolated distance. Animation frames never cross the network. The renderer caches only the current map background and reuses coin artwork.
 - `server/game.js` controls movement, roles, attacks, rewards and round transitions. `server/maps.js` defines Civic Plaza, Ashwick Archives, Glasshouse and collision geometry.
 - `mystery/plaza.js` draws the lobby. Matchmaking stays automatic throughout the plaza. The shop, trading and practice districts are landmarks. Use Bag to inspect inventory.
 - `mystery/weapons.js` builds transparent weapon sprites and caches PixelFX animations from `public/vendor`. Your weapon is visible to you while idle. Other players see it during validated actions.

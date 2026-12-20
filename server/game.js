@@ -63,11 +63,13 @@ export class Room {
     );
     reset(p, spot);
     this.players.push(p);
+    this.ids = null;
     return true;
   }
   leave(p, now) {
     if (!this.players.includes(p)) return;
     if (this.phase === "Playing" && p.alive) this.eliminate(p);
+    this.ids = null;
     this.players = this.players.filter((q) => q !== p);
     this.check(now);
   }
@@ -92,9 +94,14 @@ export class Room {
   }
   check(now) {
     if (this.phase === "Playing") {
-      const live = this.players.filter((p) => p.alive);
-      const caught = !live.some((p) => p.role === "Murderer");
-      const alone = !live.some((p) => p.role !== "Murderer");
+      let caught = true,
+        alone = true;
+      for (const player of this.players)
+        if (player.alive) {
+          if (player.role === "Murderer") caught = false;
+          else alone = false;
+          if (!caught && !alone) break;
+        }
       if (!caught && !alone && now < this.end) return;
       this.phase = "Results";
       if (this.flight) {
@@ -272,22 +279,29 @@ export class Room {
       const speed = (175 * dt) / Math.max(1, Math.hypot(p.dx, p.dy));
       const x = p.x + p.dx * speed,
         y = p.y + p.dy * speed;
-      if (free(this.map, x, p.y)) p.x = x;
-      if (free(this.map, p.x, y)) p.y = y;
+      if (p.dx && free(this.map, x, p.y)) p.x = x;
+      if (p.dy && free(this.map, p.x, y)) p.y = y;
       if (this.phase !== "Playing") continue;
       if (this.gun && p.role === "Innocent" && distance(p, this.gun) < 26) {
         p.armed = true;
         p.ready = this.gun.ready;
         this.gun = null;
       }
-      const i = this.coins.findIndex((c) => distance(p, c) < 23);
-      if (i >= 0) {
-        this.coins.splice(i, 1);
-        p.earned++;
-        p.balance++;
-        p.reward?.();
-        this.events.push({ kind: "coin", x: p.x, y: p.y });
+
+      if (!p.dx && !p.dy && p.checkedCoins === this.coins) continue;
+      p.checkedCoins = this.coins;
+      let i = 0;
+      for (; i < this.coins.length; i++) {
+        const coin = this.coins[i];
+        if ((p.x - coin.x) ** 2 + (p.y - coin.y) ** 2 < 529) break;
       }
+      if (i === this.coins.length) continue;
+      p.checkedCoins = null;
+      this.coins.splice(i, 1);
+      p.earned++;
+      p.balance++;
+      p.reward?.();
+      this.events.push({ kind: "coin", x: p.x, y: p.y });
     }
     if (this.phase === "Playing") this.advance(now);
   }

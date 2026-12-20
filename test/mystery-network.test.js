@@ -30,11 +30,17 @@ test(
       ws.on("message", (data) => {
         const msg = JSON.parse(data);
         Object.assign(ws.state, msg);
-        for (const a of msg.actors || []) ws.actors[a.id] = a;
+        for (const a of msg.actors || [])
+          ws.actors[a.id] = { ...ws.actors[a.id], ...a };
       });
       await once(ws, "open");
       ws.send(
-        JSON.stringify({ name: "Guest" + i, role: "Murderer", balance: 999 }),
+        JSON.stringify({
+          guest: true,
+          name: "Guest" + i,
+          role: "Murderer",
+          balance: 999,
+        }),
       );
       await waitFor(ws, (s) => s.room);
     }
@@ -66,10 +72,7 @@ test(
     );
     await once(dup, "open");
     dup.send(JSON.stringify({ name: "  ＧUEST0 " }));
-    assert.match(
-      JSON.parse((await once(dup, "message"))[0]).error,
-      /already in use/,
-    );
+    assert.match(JSON.parse((await once(dup, "message"))[0]).error, /Log in/);
     dup.terminate();
     const a = sockets[0],
       id = a.state.id,

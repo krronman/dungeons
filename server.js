@@ -1,3 +1,4 @@
+import { auth } from "./server/accounts.js";
 import { createServer } from "node:http";
 import express from "express";
 import { fileURLToPath } from "node:url";
@@ -25,6 +26,8 @@ http.on("error", (err) => {
   console.error(err.message);
   process.exit(1);
 });
+app.use("/account", express.json({ limit: "2kb" }));
+auth(app, http);
 run(http);
 const wss = new WebSocketServer({ server: http, maxPayload: 2048 });
 const games = new Map(),
@@ -105,7 +108,7 @@ wss.on("connection", (ws, req) => {
     ws.frame = 0;
     ws.alive = true;
     ws.on("pong", () => (ws.alive = true));
-    return connect(ws);
+    return connect(ws, req);
   }
   let g,
     p,
